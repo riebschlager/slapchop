@@ -2,7 +2,7 @@ import { GpuPaintRenderer } from '../modes/paint/gpuPaint';
 import { PaintPreviewRenderer } from '../modes/paint/preview';
 import { PaintRenderer } from '../modes/paint/renderer';
 import { resolveGrid } from '../modes/grid/model';
-import { GlitchRenderer } from '../modes/glitch/renderer';
+import { CpuGlitchRenderer } from '../modes/glitch/cpuRenderer';
 import { resolveRings } from '../modes/rings/model';
 import { mirroredTextureSource } from '../lib/textureMapping';
 import { TextureTiling } from '../types';
@@ -180,9 +180,9 @@ export class PixiSceneRenderer {
   private gpuPaintEnabled = typeof window !== 'undefined'
     && new URLSearchParams(window.location.search).get('paint') === 'gpu';
   private paintTexture: Texture | null = null;
-  private lastGlitchSession: GlitchRenderer | null = null;
-  private glitchPreviewRenderer: GlitchRenderer | null = null;
-  private glitchRenderer: GlitchRenderer | null = null;
+  private lastGlitchSession: CpuGlitchRenderer | null = null;
+  private glitchPreviewRenderer: CpuGlitchRenderer | null = null;
+  private glitchRenderer: CpuGlitchRenderer | null = null;
   private glitchSprite = new Sprite();
   private glitchTexture: Texture | null = null;
   private gridContainer = new Container();
@@ -482,8 +482,8 @@ export class PixiSceneRenderer {
       this.paintSprite.width = this.design.width;
       this.paintSprite.height = this.design.height;
     } else if (state.appMode === 'gif-glitch') {
-      if (preview && !this.glitchPreviewRenderer) this.glitchPreviewRenderer = new GlitchRenderer(true);
-      if (!preview && !this.glitchRenderer) this.glitchRenderer = new GlitchRenderer();
+      if (preview && !this.glitchPreviewRenderer) this.glitchPreviewRenderer = new CpuGlitchRenderer(true);
+      if (!preview && !this.glitchRenderer) this.glitchRenderer = new CpuGlitchRenderer();
       const glitcher = preview ? this.glitchPreviewRenderer! : this.glitchRenderer!;
       const canvas = glitcher.render(state.glitchAssets, state.glitch, t, width, height, this.design);
       if (this.glitchTexture && (this.glitchTexture.source.width !== width || this.glitchTexture.source.height !== height || this.lastGlitchSession !== glitcher)) {

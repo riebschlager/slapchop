@@ -3,7 +3,7 @@ import { PaintRenderer } from '../modes/paint/renderer';
 import type { PaintDocument, PaintStroke } from '../modes/paint/model';
 import { resolveGrid, GridAsset, GridConfig } from '../modes/grid/model';
 import { GlitchAsset, GlitchConfig } from '../modes/glitch/model';
-import { GlitchRenderer } from '../modes/glitch/renderer';
+import { CpuGlitchRenderer } from '../modes/glitch/cpuRenderer';
 import { resolveRings, RingsAsset, RingsConfig } from '../modes/rings/model';
 import { mirroredTextureSource, rotateTextureUv } from '../lib/textureMapping';
 import { drawImageTriangle } from './texture2d';
@@ -82,8 +82,8 @@ export interface RenderState {
 
 const paintPreviews = new WeakMap<HTMLCanvasElement, PaintPreviewRenderer>();
 const paintRenderers = new WeakMap<HTMLCanvasElement, PaintRenderer>();
-const glitchPreviews = new WeakMap<HTMLCanvasElement, GlitchRenderer>();
-const glitchRenderers = new WeakMap<HTMLCanvasElement, GlitchRenderer>();
+const glitchPreviews = new WeakMap<HTMLCanvasElement, CpuGlitchRenderer>();
+const glitchRenderers = new WeakMap<HTMLCanvasElement, CpuGlitchRenderer>();
 export function releasePaintRenderer(canvas: HTMLCanvasElement) {
   paintPreviews.get(canvas)?.destroy();
   paintPreviews.delete(canvas);
@@ -470,7 +470,7 @@ export function renderFrame(
   if (state.appMode === 'gif-glitch') {
     const map = preview ? glitchPreviews : glitchRenderers;
     let glitcher = map.get(canvas);
-    if (!glitcher) { glitcher = new GlitchRenderer(preview); map.set(canvas, glitcher); }
+    if (!glitcher) { glitcher = new CpuGlitchRenderer(preview); map.set(canvas, glitcher); }
     ctx.drawImage(glitcher.render(state.glitchAssets, state.glitch, t, width, height, design), 0, 0);
   } else if (state.appMode === 'gif-paint' && state.paint) {
     if (preview) {
