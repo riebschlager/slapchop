@@ -66,8 +66,11 @@ mode working in both renderers.
 
 ### 2. Finer, shared motion analysis
 
-- Raise analysis to about 64×64 cells on a 256 px thumbnail with a ±8 px
-  search, plus a confidence value per cell.
+- Raise analysis to 32×32 cells on a 128 px thumbnail with a ±8 px search,
+  parabolic sub-pixel refinement, and a confidence value per cell. (The
+  first draft's 64×64 cells on 256 px costs about 19M comparisons per frame
+  pair, too slow even in a worker; sub-pixel refinement recovers the
+  precision.)
 - Run it in a worker under `src/workers/`, once per GIF, cached by `GifData`.
   It is computed asynchronously when assets load; until it is ready, layers
   glitch with zero motion.

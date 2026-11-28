@@ -3,7 +3,7 @@ import { getGifFrameAtTime } from '../../lib/gifUtils';
 import type { GlitchAsset, GlitchConfig, GlitchLayerSpec } from './model';
 import { blockRecoveryThreshold, RECOVERY_FRONTIER } from './blocks';
 import { CorruptionOp, pickBlockCorruption } from './corruption';
-import { getGifMotionField, GifMotionField } from './motionField';
+import { getGifMotionField, GifMotionField, NO_MOTION, prewarmGlitchMotion } from './motionField';
 import {
   getFrameIndex,
   GlitchTimeline,
@@ -16,10 +16,9 @@ import {
 
 const MAX_POOLED_CANVASES = 4;
 
-/** Per glitching layer: the frozen scene being dragged around, and the motion driving it. */
+/** Per glitching layer: the frozen scene being dragged around. */
 interface CpuLayerResource {
   feedback: HTMLCanvasElement;
-  motionField: GifMotionField;
 }
 
 type CpuLayer = TimelineLayer<CpuLayerResource>;
@@ -71,10 +70,10 @@ export class CpuGlitchRenderer {
     this.timeline = new GlitchTimeline<CpuLayerResource>(live);
     this.hooks = {
       reset: () => this.bakedCanvas?.getContext('2d')?.clearRect(0, 0, this.width, this.height),
-      spawn: (layer, stepTime) => {
+      spawn: (_layer, stepTime) => {
         const feedback = this.acquireCanvas();
         this.compositeSceneInto(feedback, stepTime);
-        return { feedback, motionField: getGifMotionField(layer.spec.asset.gifData) };
+        return { feedback };
       },
       step: (layer, stepTime, frameIdx, frameChanged) => this.stepFeedback(layer, stepTime, frameIdx, frameChanged),
       release: layer => this.releaseCanvas(layer.resource?.feedback ?? null),
@@ -96,6 +95,7 @@ export class CpuGlitchRenderer {
     this.config = config;
     this.design = design;
     this.ensureCanvases(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)), t);
+    prewarmGlitchMotion(assets);
     const simT = this.timeline.advance(t, assets, config, design, this.hooks);
     this.compositeSceneInto(this.outputCanvas!, simT);
     return this.outputCanvas!;
@@ -236,7 +236,8 @@ export class CpuGlitchRenderer {
     const cols = Math.max(1, Math.ceil(rw / blockPx));
     const rows = Math.max(1, Math.ceil(rh / blockPx));
 
-    const mf = res.motionField;
+    // Pending analysis reads as no motion; the field is picked up as soon as it lands.
+    const mf = getGifMotionField(spec.asset.gifData) ?? NO_MOTION;
     const mfOffset = getFrameIndex(spec.asset.gifData, layerLocalTime(spec, simT, this.config)) * mf.cols * mf.rows;
     const tick = Math.floor(simT * SIM_FPS);
     // Flat [x, y, width, length] streak records, drawn after the block pass.
@@ -351,7 +352,7 @@ export class CpuGlitchRenderer {
     scCtx.drawImage(res.feedback, b.x0, b.y0, rw, rh, b.x0, b.y0, rw, rh);
 
     if (displace) {
-      const mf = res.motionField;
+      const mf = getGifMotionField(spec.asset.gifData) ?? NO_MOTION;
       const blockPx = this.blockSizePx();
       const cols = Math.max(1, Math.ceil(rw / blockPx));
       const rows = Math.max(1, Math.ceil(rh / blockPx));
