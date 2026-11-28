@@ -98,6 +98,44 @@ mode working in both renderers.
 - At the end of this phase the GPU path shows the same block look through a
   passthrough shader, to prove the plumbing.
 
+**Status: done, behind `?glitch=gpu`.** Without the flag, Pixi still uploads
+the CPU renderer's canvas; the default flips once the GPU look matches or
+beats it. Deviations from the plan above:
+
+- **Format.** Feedback uses Pixi's default 8-bit unorm format: `bgra8unorm` on
+  WebGPU, RGBA8 on WebGL. Pixi 8.19 hard-codes `bgra8unorm` colour targets in
+  its WebGPU pipelines (`GpuStateSystem.getColorTargets`), so an
+  `rgba8unorm` render texture fails validation there. It is still 8 bits per
+  channel with no float target.
+- **No custom shader yet.** Steps and the composite are textured-quad meshes
+  through Pixi's default (passthrough) shader. A step is the CPU renderer's
+  whole-block shift: it clears `back`, then draws four strips around the
+  bounds plus every block from its source. That writes each pixel exactly
+  once, so source-over reproduces `front` exactly where nothing moved. Pixi's
+  `none` blend writes zeros, and WebGPU ignores `state.blend`, so a "replace"
+  draw isn't available. Decay is a second pass. Custom GLSL and WGSL arrive
+  with the phase 4 step shader.
+- **Composite.** It uses the CPU renderer's per-block recovery thresholds.
+  Recovered blocks sample a per-layer `clean` render texture, which holds the
+  incoming frame over the bounds. Corruption artifacts (stale, smear, bleed,
+  pixelate) are not drawn yet; they are phase 5.
+- **Bake cap.** Unchanged at 14. Tuning stays in phase 7.
+- **Shared layout.** Layer bounds, block size, motion-cell lookup, block
+  shifts, and feedback padding moved into `layout.ts`, and the CPU renderer
+  uses them too. Padding is one step's largest shift: reads beyond the bounds
+  land on frozen scene, which never changes. It follows the current Motion
+  displacement, so raising that slider mid-glitch in live preview clamps
+  reads to the region. Exports restart on any config change and are
+  unaffected.
+- **Pixi traps.** Feedback meshes are forced through the batcher
+  (`geometry.batchMode = 'batch'`). Pixi's single shared mesh shader keeps a
+  bind group that dies with the last render texture it sampled, which broke
+  every later mesh draw on WebGL. Each glitching layer is also its own render
+  group, and decay is a separate pass, so feedback textures never batch with
+  GIF frames. Pixi caches a bind group per batched texture set and tears down
+  each one when a member texture is destroyed. Mixed batches made releasing a
+  layer take 40–60 ms on WebGPU.
+
 ### 4. Datamosh step shader
 
 Runs once per layer whenever its GIF frame changes. This is the P-frame
@@ -156,7 +194,8 @@ out      = quantize8(clamp(warped + residualGain * residual, 0, 1))
   fully covered by later opaque layers. Sticker GIFs are mostly transparent,
   so this may rarely apply.
 - Release every render texture on settle, asset removal, mode switch,
-  resize, and `destroy()`.
+  resize, and `destroy()`. (Implemented in phase 3 and checked by counting
+  Pixi's managed render targets in the headless smoke test; keep that check.)
 
 ### 8. Fallback UX and docs
 

@@ -3,6 +3,7 @@ import { PaintPreviewRenderer } from '../modes/paint/preview';
 import { PaintRenderer } from '../modes/paint/renderer';
 import { resolveGrid } from '../modes/grid/model';
 import { CpuGlitchRenderer } from '../modes/glitch/cpuRenderer';
+import { GpuGlitchRenderer } from '../modes/glitch/gpu/GpuGlitchRenderer';
 import { resolveRings } from '../modes/rings/model';
 import { mirroredTextureSource } from '../lib/textureMapping';
 import { TextureTiling } from '../types';
@@ -185,6 +186,12 @@ export class PixiSceneRenderer {
   private glitchRenderer: CpuGlitchRenderer | null = null;
   private glitchSprite = new Sprite();
   private glitchTexture: Texture | null = null;
+  // Dev flag: ?glitch=gpu opts into the GPU-first GIF Glitch renderer while it
+  // reaches parity with the Canvas 2D look (docs/features/glitch-gpu-plan.md).
+  private gpuGlitchEnabled = typeof window !== 'undefined'
+    && new URLSearchParams(window.location.search).get('glitch') === 'gpu';
+  private gpuGlitchPreview: GpuGlitchRenderer | null = null;
+  private gpuGlitchExport: GpuGlitchRenderer | null = null;
   private gridContainer = new Container();
   private gridSprites: Sprite[] = [];
   private gridMeshes: MeshSimple[] = [];
@@ -406,7 +413,9 @@ export class PixiSceneRenderer {
     if (this.gpuPaintPreview) this.gpuPaintPreview.container.visible = state.appMode === 'gif-paint' && preview;
     if (this.gpuPaintExport) this.gpuPaintExport.container.visible = state.appMode === 'gif-paint' && !preview;
     if (state.appMode !== 'gif-paint') this.releasePaint();
-    this.glitchSprite.visible = state.appMode === 'gif-glitch';
+    this.glitchSprite.visible = state.appMode === 'gif-glitch' && !this.gpuGlitchEnabled;
+    if (this.gpuGlitchPreview) this.gpuGlitchPreview.container.visible = state.appMode === 'gif-glitch' && preview;
+    if (this.gpuGlitchExport) this.gpuGlitchExport.container.visible = state.appMode === 'gif-glitch' && !preview;
     if (state.appMode !== 'gif-glitch') this.releaseGlitch();
     this.gridContainer.visible = state.appMode === 'gif-grid';
     if (state.appMode !== 'gif-grid') {
@@ -481,6 +490,19 @@ export class PixiSceneRenderer {
       this.paintSprite.position.set(-this.design.width / 2, -this.design.height / 2);
       this.paintSprite.width = this.design.width;
       this.paintSprite.height = this.design.height;
+    } else if (state.appMode === 'gif-glitch' && this.gpuGlitchEnabled) {
+      // Preview and export keep separate sessions: the live timeline runs its
+      // own clock, while exports are a function of (t, document state).
+      if (preview && !this.gpuGlitchPreview) {
+        this.gpuGlitchPreview = new GpuGlitchRenderer(this.renderer, true, gif => this.getGifTextures(gif));
+        this.root.addChildAt(this.gpuGlitchPreview.container, this.root.getChildIndex(this.glitchSprite) + 1);
+      }
+      if (!preview && !this.gpuGlitchExport) {
+        this.gpuGlitchExport = new GpuGlitchRenderer(this.renderer, false, gif => this.getGifTextures(gif));
+        this.root.addChildAt(this.gpuGlitchExport.container, this.root.getChildIndex(this.glitchSprite) + 1);
+      }
+      const glitcher = preview ? this.gpuGlitchPreview! : this.gpuGlitchExport!;
+      glitcher.render(state.glitchAssets, state.glitch, t, width, height, this.design);
     } else if (state.appMode === 'gif-glitch') {
       if (preview && !this.glitchPreviewRenderer) this.glitchPreviewRenderer = new CpuGlitchRenderer(true);
       if (!preview && !this.glitchRenderer) this.glitchRenderer = new CpuGlitchRenderer();
@@ -525,6 +547,10 @@ export class PixiSceneRenderer {
   }
 
   private releaseGlitch() {
+    this.gpuGlitchPreview?.destroy();
+    this.gpuGlitchPreview = null;
+    this.gpuGlitchExport?.destroy();
+    this.gpuGlitchExport = null;
     this.glitchSprite.texture = Texture.EMPTY;
     this.glitchTexture?.destroy(true);
     this.glitchTexture = null;
@@ -1533,6 +1559,10 @@ export class PixiSceneRenderer {
       if (p.src) srcs.add(p.src);
     }
     for (const asset of state.appMode === 'gif-grid' ? state.gridAssets : []) {
+      gifs.add(asset.gifData);
+      srcs.add(asset.src);
+    }
+    for (const asset of state.appMode === 'gif-glitch' ? state.glitchAssets : []) {
       gifs.add(asset.gifData);
       srcs.add(asset.src);
     }

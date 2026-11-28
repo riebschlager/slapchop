@@ -3,7 +3,15 @@ import { getGifFrameAtTime } from '../../lib/gifUtils';
 import type { GlitchAsset, GlitchConfig, GlitchLayerSpec } from './model';
 import { blockRecoveryThreshold, RECOVERY_FRONTIER } from './blocks';
 import { CorruptionOp, pickBlockCorruption } from './corruption';
-import { getGifMotionField, GifMotionField, NO_MOTION, prewarmGlitchMotion } from './motionField';
+import {
+  blockShiftSource,
+  blockSizePx,
+  displacementStrength,
+  LayerBounds,
+  layerBounds,
+  motionCellAt
+} from './layout';
+import { getGifMotionField, NO_MOTION, prewarmGlitchMotion } from './motionField';
 import {
   getFrameIndex,
   GlitchTimeline,
@@ -22,20 +30,6 @@ interface CpuLayerResource {
 }
 
 type CpuLayer = TimelineLayer<CpuLayerResource>;
-
-/** Output-pixel geometry of a layer: its rotated quad and clamped axis-aligned bounds. */
-interface LayerBounds {
-  cx: number;
-  cy: number;
-  w: number;
-  h: number;
-  cos: number;
-  sin: number;
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
 
 function createCanvas(width: number, height: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
@@ -144,36 +138,11 @@ export class CpuGlitchRenderer {
   }
 
   private layerBounds(spec: GlitchLayerSpec): LayerBounds | null {
-    const sx = this.width / this.design.width;
-    const sy = this.height / this.design.height;
-    const cx = (this.design.width / 2 + spec.x) * sx;
-    const cy = (this.design.height / 2 + spec.y) * sy;
-    const w = spec.width * sx;
-    const h = spec.height * sy;
-    const cos = Math.cos(spec.rotation);
-    const sin = Math.sin(spec.rotation);
-    const halfW = (Math.abs(w * cos) + Math.abs(h * sin)) / 2;
-    const halfH = (Math.abs(w * sin) + Math.abs(h * cos)) / 2;
-    const x0 = Math.max(0, Math.floor(cx - halfW));
-    const y0 = Math.max(0, Math.floor(cy - halfH));
-    const x1 = Math.min(this.width, Math.ceil(cx + halfW));
-    const y1 = Math.min(this.height, Math.ceil(cy + halfH));
-    if (x1 <= x0 || y1 <= y0) return null;
-    return { cx, cy, w, h, cos, sin, x0, y0, x1, y1 };
-  }
-
-  /** Motion-field cell under an output pixel, or -1 when it falls outside the rotated GIF. */
-  private motionCellAt(b: LayerBounds, mf: GifMotionField, px: number, py: number): number {
-    const dx = px - b.cx;
-    const dy = py - b.cy;
-    const u = (dx * b.cos + dy * b.sin) / b.w + 0.5;
-    const v = (-dx * b.sin + dy * b.cos) / b.h + 0.5;
-    if (u < 0 || u >= 1 || v < 0 || v >= 1) return -1;
-    return Math.floor(v * mf.rows) * mf.cols + Math.floor(u * mf.cols);
+    return layerBounds(spec, this.width, this.height, this.design);
   }
 
   private blockSizePx(): number {
-    return Math.max(4, Math.round(this.config.blockSize * (this.width / this.design.width)));
+    return blockSizePx(this.config, this.width, this.design);
   }
 
   private drawLayerFrame(ctx: CanvasRenderingContext2D, spec: GlitchLayerSpec, simT: number): boolean {
@@ -250,7 +219,7 @@ export class CpuGlitchRenderer {
       for (let bc = 0; bc < cols; bc++) {
         const px = b.x0 + bc * blockPx;
         const bw = Math.min(blockPx, b.x1 - px);
-        const cell = this.motionCellAt(b, mf, px + bw / 2, py + bh / 2);
+        const cell = motionCellAt(b, mf.cols, mf.rows, px + bw / 2, py + bh / 2);
 
         // Blocks centred outside the rotated GIF only carry its anti-aliased
         // edge; show them clean so nothing pops in when the layer settles.
@@ -356,8 +325,8 @@ export class CpuGlitchRenderer {
       const blockPx = this.blockSizePx();
       const cols = Math.max(1, Math.ceil(rw / blockPx));
       const rows = Math.max(1, Math.ceil(rh / blockPx));
-      const mfOffset = frameIdx * mf.cols * mf.rows;
-      const strength = this.config.motionDisplacement * 1.4;
+      const strength = displacementStrength(this.config);
+      const clamp = { x: 0, y: 0, width: this.width, height: this.height };
 
       for (let br = 0; br < rows; br++) {
         const py = b.y0 + br * blockPx;
@@ -366,23 +335,10 @@ export class CpuGlitchRenderer {
         for (let bc = 0; bc < cols; bc++) {
           const px = b.x0 + bc * blockPx;
           const bw = Math.min(blockPx, b.x1 - px);
-          const cell = this.motionCellAt(b, mf, px + bw / 2, py + bh / 2);
-          if (cell < 0) continue;
-
-          const vIdx = (mfOffset + cell) * 2;
-          // Vectors are fractions of the GIF's size; scale to layer pixels,
-          // then rotate into output space with the layer.
-          const lx = (mf.vectors[vIdx] ?? 0) * b.w;
-          const ly = (mf.vectors[vIdx + 1] ?? 0) * b.h;
-          if (lx === 0 && ly === 0) continue;
-          const dx = Math.round((lx * b.cos - ly * b.sin) * strength);
-          const dy = Math.round((lx * b.sin + ly * b.cos) * strength);
-          if (dx === 0 && dy === 0) continue;
-
-          const srcX = Math.max(0, Math.min(this.width - bw, px - dx));
-          const srcY = Math.max(0, Math.min(this.height - bh, py - dy));
+          const src = blockShiftSource(b, mf, frameIdx, strength, px, py, bw, bh, clamp);
+          if (!src) continue;
           scCtx.clearRect(px, py, bw, bh);
-          scCtx.drawImage(res.feedback, srcX, srcY, bw, bh, px, py, bw, bh);
+          scCtx.drawImage(res.feedback, src.x, src.y, bw, bh, px, py, bw, bh);
         }
       }
     }
