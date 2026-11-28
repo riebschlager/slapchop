@@ -20,7 +20,9 @@ long, incremental exports.
 Slapchop has no backend, accounts, sign-in, cloud storage, or telemetry. Images,
 GIFs, folder libraries, `.slapchop` projects, and every export are read,
 rendered, and encoded inside your own browser tab. The application uploads
-nothing; the only network requests it makes are for its own code.
+nothing. Apart from loading its own code, it makes network requests only if you
+connect an Are.na account in the [Library](#library-arena): then it reads your
+channels from Are.na's API with your token and downloads the images you choose.
 
 ### Browser edition vs. desktop app
 
@@ -215,6 +217,42 @@ for the product decision and incremental architecture direction.
   movable sun from GIF folders that assign one repeatable GIF to each ring.
   Sine and noise modulators animate terrain relief, flight velocity, camera,
   sun placement, ring width, and each sky folder's texture mapping.
+
+## Library (Are.na)
+
+The Library (the library icon in the Stack header, or **File › Library…** /
+⇧⌘L on desktop) collects images into named **virtual folders** stored on this
+device. Phase 4 will let any "Load folder" control load a virtual folder; for
+now the Library is where folders are built and managed.
+
+- **Connect.** Open Settings from the Library (⌘, on desktop) and paste an
+  Are.na personal access token
+  (<https://www.are.na/settings/personal-access-tokens>). The token is checked
+  against your account before it is kept, and is held in memory until Slapchop
+  closes. **Remember on this device** saves it in local storage, where any
+  script on the same origin can read it. **Forget token** removes both copies.
+- **Browse.** My channels, or any channel by URL or slug, including channels of
+  channels (`gifnation › textural-gifs`). Pages load only when you ask (Load
+  more); the free tier allows 120 Are.na reads a minute. Search appears only
+  for Premium accounts.
+- **GIF thumbnails.** On GIF channels Are.na serves the full original file as
+  every thumbnail size (often several MB), so those tiles show a placeholder.
+  Hovering or focusing a tile loads its animated original, after which the tile
+  keeps a still of it for the rest of the session; **Load previews** turns
+  animated previews on for the whole channel.
+- **Select and import.** Click, Shift-click for a range, or use the arrow keys
+  and Space. The selection carries across channels. **Select all on channel**
+  pages through the channel at a pace the rate limit allows, asks first above
+  200 blocks, and can be cancelled. **Add to folder** downloads the original
+  files (GIF, PNG, JPEG or WebP, up to 20 MiB and 2048 px per side), stores each
+  once, and lists any failures with Retry. Cancelling an import adds nothing.
+- **Folders.** Rename, reorder (drag, or Space and the arrow keys on the
+  handle), remove items, or delete a folder. Each item links back to its Are.na
+  block and original source. Storage used is shown per folder and in total.
+
+Library data lives in this browser profile's IndexedDB (or the desktop app's
+own WebView storage), never in `.slapchop` projects or undo history. In a
+browser, clearing the site's data deletes it.
 
 ## Interface theme
 

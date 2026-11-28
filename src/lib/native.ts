@@ -1,6 +1,7 @@
 import { saveAs } from 'file-saver';
 import { openProject } from './project';
 import { redo, undo } from '../store';
+import { SHOW_LIBRARY_EVENT, SHOW_SETTINGS_EVENT } from './appEvents';
 
 // Tauri desktop integration. Everything here is safe to call in a plain
 // browser: isNative() is false there and each helper falls back to the web
@@ -174,7 +175,7 @@ export async function pickImageFolder(): Promise<File[] | null> {
 function isEditingText(): boolean {
   const el = document.activeElement;
   return el instanceof HTMLInputElement
-    ? el.type === 'text' || el.type === 'number'
+    ? el.type === 'text' || el.type === 'number' || el.type === 'password' || el.type === 'search'
     : el instanceof HTMLTextAreaElement;
 }
 
@@ -188,6 +189,13 @@ async function setupMenu(): Promise<void> {
     text: 'Slapchop',
     items: [
       await PredefinedMenuItem.new({ item: { About: { name: 'Slapchop' } } }),
+      await separator(),
+      await MenuItem.new({
+        id: 'settings',
+        text: 'Settings…',
+        accelerator: 'CmdOrCtrl+,',
+        action: () => window.dispatchEvent(new CustomEvent(SHOW_SETTINGS_EVENT))
+      }),
       await separator(),
       await PredefinedMenuItem.new({ item: 'Hide', text: 'Hide Slapchop' }),
       await PredefinedMenuItem.new({ item: 'HideOthers' }),
@@ -211,6 +219,13 @@ async function setupMenu(): Promise<void> {
         text: 'Save Project…',
         accelerator: 'CmdOrCtrl+S',
         action: () => void saveProject()
+      }),
+      await separator(),
+      await MenuItem.new({
+        id: 'library',
+        text: 'Library…',
+        accelerator: 'Shift+CmdOrCtrl+L',
+        action: () => window.dispatchEvent(new CustomEvent(SHOW_LIBRARY_EVENT))
       }),
       await separator(),
       await MenuItem.new({
