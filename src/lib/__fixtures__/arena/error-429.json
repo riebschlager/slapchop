@@ -1,0 +1,13 @@
+{
+  "error": {
+    "type": "rate_limit_exceeded",
+    "message": "Rate limit of 120 requests per minute exceeded for free tier. Try again later.",
+    "tier": "free",
+    "limit": 120,
+    "limit_window": "1 minute",
+    "retry_after": 42,
+    "suggestions": [
+      "Implement exponential backoff with jitter"
+    ]
+  }
+}

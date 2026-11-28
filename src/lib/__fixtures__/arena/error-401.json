@@ -1,0 +1,7 @@
+{
+  "error": "Unauthorized",
+  "code": 401,
+  "details": {
+    "message": "Invalid or expired access token"
+  }
+}

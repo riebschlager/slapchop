@@ -1,0 +1,17 @@
+{
+  "id": 3000001,
+  "type": "Channel",
+  "slug": "fixture-textures",
+  "title": "Fixture textures",
+  "description": { "markdown": "Loops", "html": "<p>Loops</p>", "plain": "Loops" },
+  "state": "available",
+  "visibility": "public",
+  "created_at": "2022-01-01T00:00:00Z",
+  "updated_at": "2026-09-01T00:00:00Z",
+  "metadata": null,
+  "owner": { "id": 1000099, "type": "User", "name": "Other Owner", "slug": "other-owner", "username": "other-owner", "avatar": null, "initials": "OO" },
+  "counts": { "blocks": 52, "channels": 1, "contents": 53, "collaborators": 0 },
+  "collaborators": [],
+  "can": { "add_to": false, "update": false, "destroy": false, "manage_collaborators": false },
+  "_links": { "self": { "href": "https://api.are.na/v3/channels/3000001" } }
+}
