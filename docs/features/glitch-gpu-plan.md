@@ -1,0 +1,197 @@
+# GIF Glitch GPU-first implementation plan
+
+Implements [GIF Glitch renders GPU-first](../architecture/glitch-gpu-first.md).
+Starting point: the working Canvas 2D implementation in `src/modes/glitch/`
+(`renderer.ts`, `corruption.ts`, `motionField.ts`, `model.ts`), used today by
+both renderers.
+
+## Goals
+
+1. Datamosh that reads as real: sub-pixel motion warping plus
+   motion-compensated residuals, so the new GIF's colour and edges bloom
+   inside the frozen image before it resolves.
+2. Codec-style artifacts: chroma subsampling bleed, macroblock artifacts, and
+   optionally block quantization.
+3. 60 fps live preview at 1080×1920 with several layers glitching at once, and
+   no full-frame CPU-to-GPU upload per frame.
+4. Settled layers stay animated far longer (lifting the 14-layer freeze).
+5. Canvas 2D keeps working as a lesser fallback with identical layout and
+   timing.
+
+Non-goals: real codecs (WebCodecs or WASM), non-deterministic or
+audio-reactive behaviour, changing the document model or project format.
+
+## Architecture
+
+```
+            shared, pure TypeScript (unit-tested)
+ ┌────────────────────────────────────────────────────────┐
+ │ GlitchTimeline: clock (live/export), spawn schedule,   │
+ │   layer specs, settle/bake, catch-up, asset retention  │
+ │ motion analysis (worker, cached per GIF)               │
+ │ block decisions: recovery thresholds, corruption ops   │
+ └───────────────┬───────────────────────┬────────────────┘
+                 │                       │
+     GpuGlitchRenderer (Pixi)    CpuGlitchRenderer (Canvas 2D)
+     shaders, render textures    today's block-copy renderer
+```
+
+Rule: anything that decides *what happens* (spawn, placement, recovery
+order, artifact choice) lives in shared code and reaches the GPU as uniforms
+or small data textures. Shaders only decide *how it looks*.
+
+## Phases
+
+Each phase ends green (`typecheck`, `lint`, `test`, `build`) and leaves the
+mode working in both renderers.
+
+### 0. Checkpoint and docs
+
+- Commit the current Canvas 2D implementation as the baseline.
+- Add the GIF Glitch exception to the renderer-parity invariant in
+  `CLAUDE.md`, linking the decision record.
+
+### 1. Extract the shared timeline
+
+- Move clock, spawn schedule, layer lifetime, baking decisions, live
+  catch-up, and asset retention out of `renderer.ts` into a pure
+  `timeline.ts`. It outputs, per frame: active layers with spec, glitch
+  progress, the GIF frame index, and "frame changed this step" flags.
+- `renderer.ts` becomes `CpuGlitchRenderer`, consuming the timeline with no
+  visual change.
+- Unit-test the timeline. This logic is currently untested because it is
+  tangled with canvas code: spawn cadence under live interval edits, catch-up
+  cap, export restart on config change and on backward seek, asset removal,
+  bake ordering.
+
+### 2. Finer, shared motion analysis
+
+- Raise analysis to about 64×64 cells on a 256 px thumbnail with a ±8 px
+  search, plus a confidence value per cell.
+- Run it in a worker under `src/workers/`, once per GIF, cached by `GifData`.
+  It is computed asynchronously when assets load; until it is ready, layers
+  glitch with zero motion.
+- Motion stays computed on the CPU in both renderers. That keeps vectors
+  identical across machines and avoids porting block matching to two shader
+  languages.
+- The CPU renderer samples it at its block size; the GPU renderer uploads it
+  as an `rg` data texture per (GIF, frame).
+
+### 3. GPU pipeline skeleton
+
+- `src/modes/glitch/gpu/GpuGlitchRenderer.ts` owns, for each glitching layer,
+  a pair of feedback render textures swapped each step, sized to the layer's
+  bounds plus padding for the largest displacement (not the full frame).
+  `rgba8unorm`, no float-target requirement.
+- On spawn, render the current scene region into the layer's feedback
+  texture: a GPU-to-GPU copy instead of today's canvas snapshot.
+- Settled layers draw as plain sprites from the GIF frame textures. Register
+  glitch assets in `PixiSceneRenderer.sweepTextures` (it currently keeps only
+  Grid's GIFs for that branch).
+- Baking renders into a baked render texture. Raise the bake cap (target 40,
+  tuned in phase 7).
+- `pixiRenderer.ts` uses the GPU renderer for `gif-glitch`; the glitch canvas
+  texture upload is removed. Keep separate preview and export instances.
+- At the end of this phase the GPU path shows the same block look through a
+  passthrough shader, to prove the plumbing.
+
+### 4. Datamosh step shader
+
+Runs once per layer whenever its GIF frame changes. This is the P-frame
+model:
+
+```
+mv       = motion(uv)                       // sub-pixel, smoothed between cells
+warped   = sample(feedback, uv - mv)        // bilinear
+residual = cur(uv) - sample(prev, uv - mv)  // incoming frame minus its own
+                                            // motion-compensated previous frame
+out      = quantize8(clamp(warped + residualGain * residual, 0, 1))
+         + optional decay toward cur
+```
+
+- `cur` and `prev` are the incoming GIF's frame textures, so the residual is
+  computed in-shader and never stored. That is why 8-bit storage suffices.
+- Quantize to 1/255 every step so floating-point differences between GPUs
+  can't compound.
+- New config: **Residual** gain (0 = today's pure warp, 1 = codec-accurate),
+  with defaults, `normalizeGlitch` clamping, inspector slider, and a
+  round-trip test. No format version bump: missing fields normalize to
+  defaults. Confirm against the `.slapchop` compatibility rule before
+  merging.
+- Both GLSL and WGSL sources; follow the custom-filter conventions in
+  `src/renderer/filters/`.
+
+### 5. Recovery and corruption on the GPU
+
+- Each step, on the CPU, compute a per-layer block-state data texture
+  (`cols × rows`, `rgba8`): recovery threshold, corruption kind and amount
+  from `pickBlockCorruption`, and motion magnitude.
+- The composite shader reads it per fragment. Recovered blocks sample the
+  clean GIF; glitched blocks sample feedback with the block's artifact:
+  - stale: shifted block;
+  - smear: row streak, now continuous rather than drawn as a separate pass;
+  - bleed: incoming chroma over feedback luma;
+  - pixelate: cell quantization.
+- The decisions are the CPU renderer's exact decisions, so the macroblock
+  pattern matches between renderers.
+
+### 6. Codec look
+
+- Chroma subsampling: convert to YUV, take chroma from a half-resolution,
+  block-aligned sample. Colour then bleeds across edges in glitched regions.
+- Smooth the boundary between recovered and glitched blocks with a
+  one-block-wide ring of partial residual, so recovery reads as a codec
+  catching up rather than a hard tile swap.
+- Stretch goal, behind a perf check: 8×8 block quantization (block mean plus a
+  few low-frequency terms) for ringing. Ship it only if it holds 60 fps.
+
+### 7. Layer lifetime and performance
+
+- Profile 1080×1920 with 3 to 4 concurrent glitches at the default spawn
+  rate. Budget: under 8 ms GPU per frame on an Apple M-series chip.
+- Tune the bake cap from measurements. Consider skipping draws for layers
+  fully covered by later opaque layers. Sticker GIFs are mostly transparent,
+  so this may rarely apply.
+- Release every render texture on settle, asset removal, mode switch,
+  resize, and `destroy()`.
+
+### 8. Fallback UX and docs
+
+- When `getActiveRendererName()` is `canvas2d` in GIF Glitch, the inspector
+  shows: "Lite glitch: full quality needs GPU rendering." This also covers the
+  mid-session GPU-failure fallback.
+- README: describe both looks and that an export uses the active renderer.
+
+## Verification
+
+- **Unit:** timeline, motion analysis on synthetic shifted frames, data
+  texture packing (thresholds and corruption ops), config normalization and
+  round trip.
+- **Headless smoke** (Playwright script from the current work): run GPU
+  WebGPU, GPU `?renderer=webgl`, and `?renderer=2d`.
+  - Layer placement must match across all three; compare lit-pixel bounding
+    boxes of settled frames.
+  - No console errors; frame gaps stay at about 16.7 ms while sliders are
+    driven.
+- **Export:** 5 s at Full resolution on WebGPU and WebGL. The first frame is
+  empty background; the result is identical on re-export on the same machine.
+- **Native:** `npm run tauri dev` (WebGL), including export.
+- **Visual review:** contact sheets of glitch-ins for each phase from 4 to 6,
+  compared against the current block look.
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| Two shader languages drift apart | Keep shaders small and single-purpose; smoke-test WebGPU and WebGL each phase |
+| Cross-GPU export drift in feedback | CPU-side motion and decisions, 8-bit quantization every step; documented as small, not zero |
+| GPU memory with many glitching layers | Feedback textures sized to layer bounds; release on settle; cap concurrent glitches if needed |
+| Motion analysis cost on large libraries | Worker, computed once per GIF and cached; zero motion until ready |
+| Hidden coupling to the Canvas 2D renderer | Phase 1 timeline extraction first, with tests, before any GPU code |
+
+## Open questions
+
+1. Should the residual gain be a user control (proposed) or fixed?
+2. Is the 8×8 quantization stretch goal worth pursuing if it costs frame rate?
+3. Should the Canvas 2D fallback be frozen at today's look, or keep receiving
+   cheap improvements?
