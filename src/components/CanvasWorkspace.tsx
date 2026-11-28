@@ -609,7 +609,37 @@ export default function CanvasWorkspace({ canvasRef }: { canvasRef: RefObject<HT
       onSelectLayer(null);
     } else if (appMode === '3d') {
       handleMesh3dMouseDown(e, coords);
+    } else if (appMode === 'rings' && e.button === 0) {
+      startRingsDrag(coords, e.shiftKey ? 'vanishing' : 'camera');
     }
+  };
+
+  const startRingsDrag = (startCoords: PolygonPoint, target: 'camera' | 'vanishing') => {
+    const startRings = useStore.getState().rings;
+    const roll = -startRings.cameraRoll * Math.PI / 180;
+    const cosR = Math.cos(roll);
+    const sinR = Math.sin(roll);
+    const unroll = (dx: number, dy: number) => ({
+      x: dx * cosR - dy * sinR,
+      y: dx * sinR + dy * cosR
+    });
+
+    beginDrag((moveEvent) => {
+      const currentCoords = getCanvasCoords(moveEvent);
+      if (!currentCoords) return;
+      const d = unroll(currentCoords.x - startCoords.x, currentCoords.y - startCoords.y);
+      if (target === 'vanishing') {
+        useStore.getState().updateRings({
+          vanishingX: Math.round(startRings.vanishingX + d.x),
+          vanishingY: Math.round(startRings.vanishingY + d.y)
+        });
+      } else {
+        useStore.getState().updateRings({
+          cameraX: Math.round(startRings.cameraX - d.x),
+          cameraY: Math.round(startRings.cameraY - d.y)
+        });
+      }
+    });
   };
 
   const toBrushCss = (pt: PolygonPoint) =>
@@ -1155,6 +1185,37 @@ export default function CanvasWorkspace({ canvasRef }: { canvasRef: RefObject<HT
         {appMode === 'rings' && ringsAssets.length === 0 && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-ui-text-subtle">Choose a GIF folder in the Stack to start your ring flight</div>
         )}
+        {appMode === 'rings' && ringsAssets.length > 0 && (() => {
+          const roll = rings.cameraRoll * Math.PI / 180;
+          const rx = rings.vanishingX * Math.cos(roll) - rings.vanishingY * Math.sin(roll);
+          const ry = rings.vanishingX * Math.sin(roll) + rings.vanishingY * Math.cos(roll);
+          const left = (design.width / 2 + rx) * scale;
+          const top = (design.height / 2 + ry) * scale;
+          return (
+            <div className="pointer-events-none absolute inset-0 z-10">
+              <button
+                type="button"
+                aria-label="Vanishing point handle"
+                title="Drag to aim vanishing point · Double-click to center"
+                onMouseDown={(e) => {
+                  if (e.button !== 0) return;
+                  e.stopPropagation();
+                  const coords = getCanvasCoords(e);
+                  if (coords) startRingsDrag(coords, 'vanishing');
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  useStore.getState().updateRings({ vanishingX: 0, vanishingY: 0 });
+                }}
+                style={{ left, top }}
+                className="pointer-events-auto absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full border border-ui-accent/70 bg-ui-canvas/40 opacity-35 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
+              >
+                <span className="pointer-events-none absolute left-1/2 top-1 bottom-1 w-px -translate-x-1/2 bg-ui-accent/80" />
+                <span className="pointer-events-none absolute top-1/2 left-1 right-1 h-px -translate-y-1/2 bg-ui-accent/80" />
+              </button>
+            </div>
+          );
+        })()}
         {appMode === 'tunnel' && tunnelAssets.length === 0 && (
           <div className="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center">
             <div className="rounded-full border border-ui-border bg-ui-canvas/95 px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.16em] text-ui-text-muted backdrop-blur-sm">

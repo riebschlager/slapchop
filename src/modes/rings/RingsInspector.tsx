@@ -1,7 +1,8 @@
 import ControlSection from '../../components/controls/ControlSection';
-import { useStore } from '../../store';
+import { pauseHistory, resumeHistory, useStore } from '../../store';
 import Slider from '../../components/controls/Slider';
 import Toggle from '../../components/controls/Toggle';
+import XYPad from '../../components/controls/XYPad';
 import MasterFxPanel from '../../components/panels/MasterFxPanel';
 import { formatRate } from '../../lib/sliderScale';
 import type { RingsConfig, RingsPositionNoise, RingsSizeMotion } from './model';
@@ -16,10 +17,6 @@ const sections: { title: string; controls: [NumberKey, string, number, number, n
   { title: 'Flight & rotation', controls: [
     ['speed', 'Travel Speed', -2400, 2400, 10], ['twist', 'Twist per Ring', -180, 180, 1],
     ['rotationSpeed', 'Ring Rotation °/s', -90, 90, 0.5]
-  ] },
-  { title: 'Camera', controls: [
-    ['fov', 'Field of View', 30, 120, 1], ['cameraX', 'Offset X', -1600, 1600, 10],
-    ['cameraY', 'Offset Y', -1600, 1600, 10], ['cameraRoll', 'Camera Roll', -180, 180, 1]
   ] },
   { title: 'GIF playback', controls: [
     ['gifSpeed', 'Playback Speed', 0, 4, 0.001], ['ringPhase', 'Phase per Ring', 0, 1, 0.01]
@@ -39,8 +36,69 @@ export default function RingsInspector() {
       <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-ui-text">Ring Flight</h2>
       <p className="mt-1 text-[10px] text-ui-text-subtle">One GIF per ring · an endless open corridor</p>
     </div>
-    {sections.map(section => <ControlSection sectionKey={section.title} title={<span>{section.title}</span>} key={section.title}>
+    {sections.slice(0, 2).map(section => <ControlSection sectionKey={section.title} title={<span>{section.title}</span>} key={section.title}>
       {section.controls.filter(([key]) => !(key === 'gifSize' && sizeMotion.sweep)).map(([key, label, min, max, step]) => <Slider key={key} size="sm" label={label}
+        value={config[key]} min={min} max={max} step={step}
+        scale={key === 'gifSpeed' ? 'log' : 'linear'}
+        onChange={value => update({ [key]: value })} />)}
+    </ControlSection>)}
+    <ControlSection sectionKey="Camera" title={<span>Camera</span>}>
+      <Slider size="sm" label="Field of View" value={config.fov} min={30} max={120} step={1} onChange={fov => update({ fov })} />
+      <div className="grid grid-cols-2 gap-2">
+        <XYPad
+          label="Camera Offset"
+          x={config.cameraX}
+          y={config.cameraY}
+          minX={-1600}
+          maxX={1600}
+          minY={-1600}
+          maxY={1600}
+          step={10}
+          onDragStart={pauseHistory}
+          onDragEnd={resumeHistory}
+          onChange={(cameraX, cameraY) => update({ cameraX, cameraY })}
+        />
+        <XYPad
+          label="Vanishing Point"
+          x={config.vanishingX}
+          y={config.vanishingY}
+          minX={-1600}
+          maxX={1600}
+          minY={-1600}
+          maxY={1600}
+          step={10}
+          onDragStart={pauseHistory}
+          onDragEnd={resumeHistory}
+          onChange={(vanishingX, vanishingY) => update({ vanishingX, vanishingY })}
+        />
+      </div>
+      <div className="flex flex-col gap-1.5 rounded border border-ui-border bg-ui-surface/40 p-2">
+        <div className="text-[10px] font-medium text-ui-text-muted">Camera Rotation</div>
+        <Slider size="xs" label="Pitch (X)" display={`${Math.round(config.cameraPitch)}°`} value={config.cameraPitch} min={-90} max={90} step={1} onChange={cameraPitch => update({ cameraPitch })} />
+        <Slider size="xs" label="Yaw (Y)" display={`${Math.round(config.cameraYaw)}°`} value={config.cameraYaw} min={-180} max={180} step={1} onChange={cameraYaw => update({ cameraYaw })} />
+        <Slider size="xs" label="Roll (Z)" display={`${Math.round(config.cameraRoll)}°`} value={config.cameraRoll} min={-180} max={180} step={1} onChange={cameraRoll => update({ cameraRoll })} />
+      </div>
+      <p className="text-[10px] text-ui-text-subtle">Drag canvas to pan camera · Shift-drag or drag reticle to aim vanishing point.</p>
+    </ControlSection>
+    <ControlSection sectionKey="Tunnel shaping" title={<span>Tunnel shaping</span>}>
+      <XYPad
+        label="Tunnel Curve"
+        x={config.curveX}
+        y={config.curveY}
+        minX={-1200}
+        maxX={1200}
+        minY={-1200}
+        maxY={1200}
+        step={10}
+        onDragStart={pauseHistory}
+        onDragEnd={resumeHistory}
+        onChange={(curveX, curveY) => update({ curveX, curveY })}
+      />
+      <Slider size="sm" label="Ring Aspect" display={config.ringAspect.toFixed(2)} value={config.ringAspect} min={0.25} max={4} step={0.05} onChange={ringAspect => update({ ringAspect })} />
+      <Slider size="sm" label="Depth Taper" display={config.taper.toFixed(2)} value={config.taper} min={-0.5} max={1.5} step={0.05} onChange={taper => update({ taper })} />
+    </ControlSection>
+    {sections.slice(2).map(section => <ControlSection sectionKey={section.title} title={<span>{section.title}</span>} key={section.title}>
+      {section.controls.map(([key, label, min, max, step]) => <Slider key={key} size="sm" label={label}
         value={config[key]} min={min} max={max} step={step}
         scale={key === 'gifSpeed' ? 'log' : 'linear'}
         onChange={value => update({ [key]: value })} />)}

@@ -22,6 +22,8 @@ describe('ring document integration', () => {
       readAsDataURL() { this.onload?.(); }
     });
     const rings = { ...DEFAULT_RINGS, gifsPerRing: 19, speed: -500, ringPhase: 0.3, gifRotation: -90,
+      cameraPitch: 15, cameraYaw: -30, cameraRoll: 45,
+      vanishingX: 280, vanishingY: -140, curveX: -320, curveY: 210, ringAspect: 1.6, taper: 0.35,
       sizeMotion: { ...DEFAULT_RINGS.sizeMotion, sweep: true, min: 120, max: 900, noise: true, noisePeriod: 3 },
       positionNoise: { enabled: true, amplitude: 340, period: 1200, speed: 1.75 } };
     useStore.getState().loadDocument({ ...initial, rings, ringsAssets: [

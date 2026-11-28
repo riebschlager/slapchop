@@ -166,3 +166,62 @@ describe('ring card position noise', () => {
       .toEqual({ ...DEFAULT_RINGS_POSITION_NOISE, enabled: true, amplitude: 1600, period: 50 });
   });
 });
+
+describe('tunnel geometry and vanishing point', () => {
+  const still = { ...DEFAULT_RINGS, speed: 0, rotationSpeed: 0, twist: 0, cameraRoll: 0 };
+
+  it('shifts all rings by vanishingX and vanishingY in screen space', () => {
+    const base = resolveRings(assets, still, 0);
+    const aimed = resolveRings(assets, { ...still, vanishingX: 240, vanishingY: -180 }, 0);
+    aimed.forEach((item, index) => {
+      expect(item.x - base[index].x).toBeCloseTo(240);
+      expect(item.y - base[index].y).toBeCloseTo(-180);
+      expect(item.width).toBeCloseTo(base[index].width);
+    });
+  });
+
+  it('curves distant rings more strongly than near rings via curveX and curveY', () => {
+    const base = resolveRings(assets, still, 0);
+    const curved = resolveRings(assets, { ...still, curveX: 400, curveY: -200 }, 0);
+    const nearDelta = Math.abs(curved[curved.length - 1].x - base[base.length - 1].x);
+    const farDelta = Math.abs(curved[0].x - base[0].x);
+    expect(farDelta).toBeGreaterThan(nearDelta);
+  });
+
+  it('stretches rings into ellipses with ringAspect and scales depth with taper', () => {
+    const wide = resolveRings(assets, { ...still, ringAspect: 4, gifsPerRing: 4 }, 0);
+    const rightCard = wide.find((_, i) => i % 4 === 0)!;
+    const bottomCard = wide.find((_, i) => i % 4 === 1)!;
+    expect(Math.abs(rightCard.x)).toBeGreaterThan(Math.abs(bottomCard.y) * 3.5);
+
+    const base = resolveRings(assets, still, 0);
+    const flared = resolveRings(assets, { ...still, taper: 0.5 }, 0);
+    expect(Math.abs(flared[0].x)).toBeGreaterThan(Math.abs(base[0].x));
+  });
+
+  it('defaults legacy configs and clamps new tunnel fields', () => {
+    const legacy: Partial<RingsConfig> = { ...DEFAULT_RINGS };
+    delete legacy.vanishingX;
+    delete legacy.curveX;
+    delete legacy.ringAspect;
+    delete legacy.taper;
+    delete legacy.cameraPitch;
+    delete legacy.cameraYaw;
+    expect(normalizeRings(legacy)).toMatchObject({
+      vanishingX: 0, vanishingY: 0, curveX: 0, curveY: 0, ringAspect: 1, taper: 0, cameraPitch: 0, cameraYaw: 0
+    });
+    expect(normalizeRings({ vanishingX: 5000, curveY: -5000, ringAspect: 0, taper: 10, cameraPitch: 200, cameraYaw: -360 })).toMatchObject({
+      vanishingX: 1600, curveY: -1200, ringAspect: 0.25, taper: 1.5, cameraPitch: 90, cameraYaw: -180
+    });
+  });
+
+  it('rotates the camera in 3D via pitch and yaw and culls cards behind the camera', () => {
+    const yawed = resolveRings(assets, { ...still, cameraYaw: 25 }, 0);
+    const pitched = resolveRings(assets, { ...still, cameraPitch: 20 }, 0);
+    const base = resolveRings(assets, still, 0);
+    expect(yawed[0].x).not.toBeCloseTo(base[0].x);
+    expect(pitched[0].y).not.toBeCloseTo(base[0].y);
+    const turnedAround = resolveRings(assets, { ...still, cameraYaw: 180 }, 0);
+    expect(turnedAround).toHaveLength(0);
+  });
+});
