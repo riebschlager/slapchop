@@ -4,8 +4,8 @@ import { AlertTriangle, Library, Loader2, X } from 'lucide-react';
 import type { VirtualFolder } from '../../types';
 import { cn } from '../../lib/utils';
 import { showLibrary } from '../../lib/appEvents';
-import { assetRepository } from '../../lib/assetRepository';
 import { useLibraryStore, virtualFolders } from '../../lib/virtualFolders';
+import LibraryThumb from '../library/LibraryThumb';
 import {
   LIBRARY_DESTINATION_RULES,
   classifyLibraryItem,
@@ -13,14 +13,19 @@ import {
   describeLoadResult,
   describeNothingUsable,
   describeUsable,
+  isCleanLoad,
   selectAcceptedFiles,
   type LibraryAcceptRule,
   type LibraryDestinationId,
   type LibraryItemCounts,
 } from '../../lib/libraryDestinations';
 
-/** A destination's existing `File[]` action. `name` is the virtual folder's name. */
-export type LibraryLoadAction = (files: File[], name: string) => Promise<unknown>;
+/**
+ * A destination's existing `File[]` action. `name` is the virtual folder's
+ * name. Resolves to how many sources the destination kept from `files`, read
+ * from its own state, because some actions drop GIFs that fail to decode.
+ */
+export type LibraryLoadAction = (files: File[], name: string) => Promise<number>;
 
 export interface LibraryFolderButtonProps {
   destination: LibraryDestinationId;
@@ -103,24 +108,23 @@ export default function LibraryFolderButton({
     setStatus({ tone: 'busy', message: `Loading “${folder.name}”…` });
     try {
       // Re-read the manifest: the popover's copy can predate a Library edit.
-      const current = await virtualFolders.get(folder.id);
-      if (!current) throw new Error('It no longer exists.');
-      const counts = countLibraryItems(current.items, rule);
+      // One read pairs each item with its file, so a reorder from another
+      // window can't mismatch them. It throws before any destination state
+      // changes when a cached image is missing, so a folder is never partially
+      // loaded.
+      const { folder: current, entries } = await virtualFolders.folderToEntries(folder.id);
+      const counts = countLibraryItems(entries.map((entry) => entry.item), rule);
       const refusal = describeNothingUsable(current.name, counts, rule);
       if (refusal) {
         if (alive.current) setStatus({ tone: 'warning', message: refusal });
         return;
       }
-      // Throws before any destination state changes when a cached image is
-      // missing, so a folder is never partially loaded.
-      const files = await virtualFolders.folderToFiles(current.id);
       // Unmounted (mode switched, panel collapsed): drop the load instead of
       // writing into a destination that is no longer on screen.
       if (!alive.current) return;
-      await action(selectAcceptedFiles(current.items, files, rule), current.name);
+      const kept = await action(selectAcceptedFiles(entries, rule), current.name);
       if (!alive.current) return;
-      const skipped = counts.total - counts.accepted;
-      setStatus({ tone: skipped > 0 ? 'warning' : 'success', message: `“${current.name}”: ${describeLoadResult(counts, rule)}` });
+      setStatus({ tone: isCleanLoad(counts, kept) ? 'success' : 'warning', message: `“${current.name}”: ${describeLoadResult(counts, rule, kept)}` });
     } catch (error) {
       console.error(`Could not load library folder "${folder.name}":`, error);
       if (!alive.current) return;
@@ -396,7 +400,7 @@ function FolderRow({ folder, rule, root, onAdd, onReplace, addLabel, replaceLabe
   const muted = counts.accepted === 0;
   const body = (
     <>
-      <FolderThumb hash={cover} root={root} />
+      <LibraryThumb hash={cover} root={root} rootMargin="48px" className="size-8" />
       <span className="min-w-0 flex-1">
         <span className={cn('block truncate text-[11px]', muted ? 'text-ui-text-muted' : 'text-ui-text')}>{folder.name}</span>
         <span className={cn('block truncate text-[9px]', muted ? 'text-amber-300/80' : 'text-ui-text-subtle')}>{usable}</span>
@@ -435,65 +439,5 @@ function FolderRow({ folder, rule, root, onAdd, onReplace, addLabel, replaceLabe
         {body}
       </button>
     </li>
-  );
-}
-
-/**
- * First-item thumbnail read from the asset repository once its row scrolls
- * into view; the object URL is revoked when the row unmounts. Library GIFs are
- * often several MB, so rows below the fold never read their blob.
- */
-function FolderThumb({ hash, root }: { hash: string | null; root: RefObject<HTMLUListElement | null> }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [visible, setVisible] = useState(false);
-  const [url, setUrl] = useState<string | null>(null);
-  const [missing, setMissing] = useState(false);
-
-  useEffect(() => {
-    const node = ref.current;
-    if (!node || !hash) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        setVisible(true);
-        observer.disconnect();
-      }
-    }, { root: root.current, rootMargin: '48px' });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hash, root]);
-
-  useEffect(() => {
-    if (!visible || !hash) return;
-    let cancelled = false;
-    let objectUrl: string | null = null;
-    assetRepository.get(hash).then(
-      (asset) => {
-        if (cancelled) return;
-        if (!asset) {
-          setMissing(true);
-          return;
-        }
-        objectUrl = URL.createObjectURL(asset.blob);
-        setUrl(objectUrl);
-      },
-      (error: unknown) => {
-        console.error('Could not read a cached library image:', error);
-        if (!cancelled) setMissing(true);
-      },
-    );
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      setUrl(null);
-      setMissing(false);
-    };
-  }, [hash, visible]);
-
-  return (
-    <span ref={ref} className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded bg-black ring-1 ring-ui-border">
-      {url && <img src={url} alt="" className="size-full object-cover" draggable={false} />}
-      {!hash && <Library className="size-3.5 text-ui-text-subtle" aria-hidden="true" />}
-      {missing && <span className="absolute inset-0 flex items-center justify-center text-[7px] text-red-300">missing</span>}
-    </span>
   );
 }

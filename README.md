@@ -224,16 +224,42 @@ The Library (the library icon in the Stack header, or **File › Library…** /
 ⇧⌘L on desktop) collects images into named **virtual folders** stored on this
 device, and any folder destination can load one.
 
-- **Connect.** Open Settings from the Library (⌘, on desktop) and paste an
-  Are.na personal access token
-  (<https://www.are.na/settings/personal-access-tokens>). The token is checked
-  against your account before it is kept, and is held in memory until Slapchop
-  closes. **Remember on this device** saves it in local storage, where any
-  script on the same origin can read it. **Forget token** removes both copies.
+### Network and privacy
+
+- Slapchop only **reads** from Are.na. It never creates, edits, or uploads
+  anything to your account, and nothing you make in Slapchop is sent anywhere.
+- Requests go directly from the app to `api.are.na` (channels and blocks) and
+  to Are.na's image CDN (thumbnails and the original files you import). There
+  is no Slapchop server or proxy in between.
+- Pages load only when you ask for them. Are.na's free tier allows 120 reads a
+  minute, and **Select all on channel** paces itself to stay within it.
+
+### Connect a token
+
+1. Sign in to Are.na and open
+   <https://www.are.na/settings/personal-access-tokens>.
+2. Create a personal access token and copy it.
+3. In Slapchop, open Settings (from the Library, or ⌘, on desktop) and paste
+   the token under **Integrations › Are.na**.
+4. Choose **Connect**. Slapchop checks the token with Are.na and shows
+   `@your-slug · tier` before it keeps the token.
+
+By default the token is held in memory only, until Slapchop closes or the tab
+is reloaded. Turn on **Remember on this device** to keep it:
+
+| Platform | Where a remembered token lives |
+| --- | --- |
+| Browser | This site's `localStorage`. Any script running on the same origin can read it. Clearing the site's data removes it. |
+| Desktop app | The app's own WebView `localStorage`, readable by scripts running in Slapchop. It is not stored in the macOS Keychain. |
+
+**Forget token** removes both the in-memory and the remembered copy. Tokens are
+never written to project files, undo history, logs, or error messages.
+
+### Browse, select, and import
+
 - **Browse.** My channels, or any channel by URL or slug, including channels of
-  channels (`gifnation › textural-gifs`). Pages load only when you ask (Load
-  more); the free tier allows 120 Are.na reads a minute. Search appears only
-  for Premium accounts.
+  channels (`gifnation › textural-gifs`). Load more pages with **Load more**.
+  Search appears only for Premium accounts.
 - **GIF thumbnails.** On GIF channels Are.na serves the full original file as
   every thumbnail size (often several MB), so those tiles show a placeholder.
   Hovering or focusing a tile loads its animated original, after which the tile
@@ -241,27 +267,43 @@ device, and any folder destination can load one.
   animated previews on for the whole channel.
 - **Select and import.** Click, Shift-click for a range, or use the arrow keys
   and Space. The selection carries across channels. **Select all on channel**
-  pages through the channel at a pace the rate limit allows, asks first above
-  200 blocks, and can be cancelled. **Add to folder** downloads the original
-  files (GIF, PNG, JPEG or WebP, up to 20 MiB and 2048 px per side), stores each
-  once, and lists any failures with Retry. Cancelling an import adds nothing.
+  asks first above 200 blocks and can be cancelled. **Add to folder** downloads
+  the original files (GIF, PNG, JPEG or WebP, up to 20 MiB and 2048 px per
+  side), stores each once, and lists any failures with Retry. Cancelling an
+  import adds nothing.
 - **Folders.** Rename, reorder (drag, or Space and the arrow keys on the
   handle), remove items, or delete a folder. Each item links back to its Are.na
   block and original source. Storage used is shown per folder and in total.
-- **Load a folder.** The library button beside each folder control (texture
-  folder, Flythrough, Tunnel, Rings, Voronoi, Landscape terrain and sky, Grid,
-  Paint) lists your folders with how many items that destination can use.
-  Tunnel, Rings, Voronoi and Paint offer Add or Replace; the other
-  destinations replace, and a selected Landscape sky folder is replaced from
-  the Inspector. Items a mode can't use
-  are skipped and counted (for example, static images in a mode that needs
-  animated GIFs), and a folder with nothing usable leaves the current sources
-  alone. Saved projects embed the loaded images, so they open without the
-  Library, a token, or a network connection.
 
-Library data lives in this browser profile's IndexedDB (or the desktop app's
-own WebView storage), never in `.slapchop` projects or undo history. In a
-browser, clearing the site's data deletes it.
+### Load a folder into a mode
+
+The library button beside each folder control (texture folder, Flythrough,
+Tunnel, Rings, Voronoi, Landscape terrain and sky, Grid, Paint) lists your
+folders with how many items that destination can use. Tunnel, Rings, Voronoi
+and Paint offer Add or Replace; the other destinations replace, and a selected
+Landscape sky folder is replaced from the Inspector.
+
+Items a mode can't use are skipped and counted (for example, static images in
+a mode that needs animated GIFs), and a folder with nothing usable leaves the
+current sources alone. The summary reports what the mode actually kept, so a
+GIF that fails to decode shows as "couldn't be decoded" instead of "loaded".
+
+### Library storage
+
+Library folders and their cached images stay on this device. They are never
+part of `.slapchop` projects or undo history.
+
+| Platform | Where library data lives |
+| --- | --- |
+| Browser | IndexedDB for this origin (for example `http://localhost:3000`), per browser profile. Slapchop asks the browser to keep it persistent when you create your first folder, but the browser may decline. Clearing the site's data, or storage pressure on a non-persistent origin, deletes it. |
+| Desktop app | The app's own WKWebView IndexedDB, kept per app and separate from any browser. It survives app restarts and updates. |
+
+Deleting a folder also deletes cached images that no other folder uses. Images
+already loaded into the open document are unaffected.
+
+Saved projects are self-contained: they embed the images a mode loaded, so a
+project opens without the Library, a token, or a network connection, and
+deleting a folder or clearing site data never breaks a saved project.
 
 ## Interface theme
 

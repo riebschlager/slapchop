@@ -9,6 +9,7 @@ import { assetRepository, type AssetUsage } from '../../lib/assetRepository';
 import { formatBytes, pluralize } from '../../lib/libraryCopy';
 import { MAX_FOLDER_NAME_LENGTH, useLibraryStore, virtualFolders } from '../../lib/virtualFolders';
 import { SECONDARY_BUTTON } from './ArenaBrowser';
+import LibraryThumb from './LibraryThumb';
 
 const DANGER_BUTTON = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-red-300 bg-red-950/40 hover:bg-red-900/50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent';
 
@@ -285,7 +286,7 @@ function FolderItemRow({ item, index, onRemove }: { item: VirtualFolderItem; ind
       >
         <GripVertical className="size-3.5" />
       </button>
-      <LocalThumb hash={item.contentHash} />
+      <LibraryThumb hash={item.contentHash} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-[11px] text-ui-text" title={label}>{label}</div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[9px] text-ui-text-subtle">
@@ -335,59 +336,3 @@ function FolderItemRow({ item, index, onRemove }: { item: VirtualFolderItem; ind
   );
 }
 
-/**
- * A cached image, read from the repository only once it scrolls into view.
- * The object URL is revoked when the row unmounts or the hash changes.
- */
-function LocalThumb({ hash }: { hash: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  const [url, setUrl] = useState<string | null>(null);
-  const [missing, setMissing] = useState(false);
-
-  useEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        setVisible(true);
-        observer.disconnect();
-      }
-    }, { rootMargin: '200px' });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!visible) return;
-    let cancelled = false;
-    let objectUrl: string | null = null;
-    assetRepository.get(hash).then(
-      (asset) => {
-        if (cancelled) return;
-        if (!asset) {
-          setMissing(true);
-          return;
-        }
-        objectUrl = URL.createObjectURL(asset.blob);
-        setUrl(objectUrl);
-      },
-      (error: unknown) => {
-        console.error('Could not read a cached library image:', error);
-        if (!cancelled) setMissing(true);
-      },
-    );
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      setUrl(null);
-    };
-  }, [hash, visible]);
-
-  return (
-    <div ref={ref} className="relative size-10 shrink-0 overflow-hidden rounded bg-black ring-1 ring-ui-border">
-      {url && <img src={url} alt="" className="size-full object-cover" draggable={false} />}
-      {missing && <span className="absolute inset-0 flex items-center justify-center text-[8px] text-red-300">missing</span>}
-    </div>
-  );
-}

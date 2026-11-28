@@ -30,6 +30,12 @@ export interface AddItemsResult {
   skipped: { item: NewVirtualFolderItem; reason: AddItemSkipReason }[];
 }
 
+/** One folder item and the `File` built from its cached bytes. */
+export interface VirtualFolderEntry {
+  item: VirtualFolderItem;
+  file: File;
+}
+
 export interface VirtualFolderLibrary {
   list(): Promise<VirtualFolder[]>;
   get(id: string): Promise<VirtualFolder | null>;
@@ -40,6 +46,12 @@ export interface VirtualFolderLibrary {
   removeItem(folderId: string, itemId: string): Promise<VirtualFolder>;
   /** `orderedItemIds` must be a permutation of the folder's current item ids. */
   reorder(folderId: string, orderedItemIds: readonly string[]): Promise<VirtualFolder>;
+  /**
+   * The folder and its items paired with their files, all from one manifest
+   * read, so a reorder or edit from another window can't mismatch them.
+   */
+  folderToEntries(id: string): Promise<{ folder: VirtualFolder; entries: VirtualFolderEntry[] }>;
+  /** `folderToEntries` without the pairing: one file per item, in folder order. */
   folderToFiles(id: string): Promise<File[]>;
 }
 
@@ -251,7 +263,7 @@ export function createVirtualFolderLibrary(options: VirtualFolderLibraryOptions 
     options.onChange(folders ?? (await readAll()));
   }
 
-  return {
+  const library: VirtualFolderLibrary = {
     list: readAll,
     get: readOne,
 
@@ -397,22 +409,28 @@ export function createVirtualFolderLibrary(options: VirtualFolderLibraryOptions 
       });
     },
 
-    async folderToFiles(id) {
+    async folderToEntries(id) {
       const folder = await readOne(id);
       if (!folder) throw folderNotFound(id);
       const used = new Set<string>();
-      const files: File[] = [];
+      const entries: VirtualFolderEntry[] = [];
       for (const [index, item] of folder.items.entries()) {
         const asset = await assets.get(item.contentHash);
         if (!asset) {
           throw new Error(`"${item.name || `Item ${index + 1}`}" in library folder "${folder.name}" is missing its cached image.`);
         }
         const filename = uniqueFilename(sanitizeFilename(item.name, asset.meta.mimeType, `image-${index + 1}`), used);
-        files.push(new File([asset.blob], filename, { type: asset.meta.mimeType, lastModified: asset.meta.importedAt }));
+        entries.push({ item, file: new File([asset.blob], filename, { type: asset.meta.mimeType, lastModified: asset.meta.importedAt }) });
       }
-      return files;
+      return { folder, entries };
+    },
+
+    async folderToFiles(id) {
+      const { entries } = await library.folderToEntries(id);
+      return entries.map((entry) => entry.file);
     },
   };
+  return library;
 }
 
 // ------------------------------------------------------------- UI mirror

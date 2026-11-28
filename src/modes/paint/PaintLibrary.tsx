@@ -3,7 +3,12 @@ import { ArrowDown, ArrowUp, Brush, Eye, EyeOff, FolderOpen, Plus, Trash2, X } f
 import ControlSection from '../../components/controls/ControlSection';
 import { isNative, pickGifFiles, pickGifFolder } from '../../lib/native';
 import LibraryFolderButton from '../../components/controls/LibraryFolderButton';
+import { keptAfterAppend, keptAfterReplace } from '../../lib/libraryDestinations';
 import { cn } from '../../lib/utils';
+
+// Replace keeps sources that strokes still use, marked retired, so only
+// active sources count toward what a library load kept.
+const activePaintSourceCount = () => useStore.getState().paint.assets.filter(asset => !asset.retired).length;
 import { useStore } from '../../store';
 
 const button = 'rounded border border-ui-border px-2 py-2 text-xs text-ui-text-muted hover:border-ui-accent hover:text-ui-text focus-visible:ring-2 focus-visible:ring-ui-accent disabled:opacity-40';
@@ -40,8 +45,8 @@ export default function PaintLibrary() {
         destination="paint"
         label="Load GIF folder from library"
         disabled={busy}
-        onAdd={files => useStore.getState().loadPaintAssets(files, false)}
-        onReplace={files => useStore.getState().loadPaintAssets(files, true)}
+        onAdd={files => keptAfterAppend(() => useStore.getState().loadPaintAssets(files, false), activePaintSourceCount)}
+        onReplace={files => keptAfterReplace(() => useStore.getState().loadPaintAssets(files, true), activePaintSourceCount)}
       >
         <button type="button" disabled={busy} className={`${button} flex w-full items-center gap-2`} onClick={() => void choose(true)}><FolderOpen className="size-4 text-ui-accent" />{busy ? 'Decoding GIFs…' : 'Choose GIF folder'}</button>
       </LibraryFolderButton>

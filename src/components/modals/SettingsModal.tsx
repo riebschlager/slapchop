@@ -3,6 +3,7 @@ import { ExternalLink, Eye, EyeOff, Loader2, Unplug } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { SHOW_SETTINGS_EVENT } from '../../lib/appEvents';
 import { useArenaConnection } from '../../lib/arenaConnection';
+import { isNative } from '../../lib/native';
 import Toggle from '../controls/Toggle';
 import ModalShell from './ModalShell';
 
@@ -137,8 +138,10 @@ function ArenaSettingsCard() {
           <div>
             <div className="text-xs text-ui-text">Remember on this device</div>
             <p className="text-[10px] text-ui-text-subtle leading-relaxed">
-              Saves the token in this app’s local storage, where any script running on the same origin can read it.
-              Leave this off to keep the token in memory until Slapchop closes.
+              {isNative()
+                ? 'Saves the token in Slapchop’s own web storage on this Mac (not the Keychain), where any script running in the app can read it.'
+                : 'Saves the token in this app’s local storage, where any script running on the same origin can read it.'}
+              {' '}Leave this off to keep the token in memory until Slapchop closes.
             </p>
           </div>
         </div>

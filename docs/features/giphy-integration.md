@@ -82,6 +82,26 @@ table above when the decision is made, and update the Status line at the top of
 this document. Until then, treat every retention and offline statement below as
 a requested product behavior, not an approved one.
 
+## Shared platform modules (added by the Are.na Library, 2026-11)
+
+The Are.na Library built provider-neutral pieces that this plan can build on
+instead of creating its own. Several sections below predate them; where they
+disagree, prefer these modules and their tests.
+
+| Module | Role | GIPHY reuse |
+| --- | --- | --- |
+| `src/lib/assetImport.ts` | `importRemoteImages`: HTTPS host allowlist (passed per call), magic-byte sniffing, HTML/WAF detection, 20 MiB / 2048 px / 500-frame limits, SHA-256 hashing, cancellation, two downloads at a time. | Unchanged. Pass GIPHY's media hosts as `allowedHosts`. |
+| `src/lib/assetRepository.ts` | IndexedDB blob store keyed by content hash, with usage totals and a best-effort `storage.persist()` request. | Unchanged. Covers the "durable asset storage" and Recent Imports byte store. |
+| `src/lib/libraryDestinations.ts` | Per-destination accept rules (`image`, `gif`, `animatedGif`), skip counts, and kept-count summaries. | Unchanged. |
+| `src/components/controls/LibraryFolderButton.tsx` | Loads a virtual folder into each folder destination through that mode's existing `File[]` action. | Unchanged, once GIPHY results land in a virtual folder. |
+| `src/lib/virtualFolders.ts` | Ordered folder manifests, dedupe by content hash and by provider block id, `folderToEntries` / `folderToFiles`. | Needs `'giphy'` added to `VirtualFolderItemProvenance.provider` (`src/types.ts`) and the provenance parser. |
+| `src/lib/credentials.ts` | Session-only tokens by default, optional remembered copy in localStorage, values never in errors or logs. | Needs `'giphy'` added to `CredentialProvider` and its label. No macOS Keychain adapter exists; that was deferred. |
+
+None of these touch the project format, renderers, or undo history. A GIPHY
+picker can add selected results to a virtual folder, after which every folder
+destination works with no further changes. Single-texture slots are not covered
+by these modules.
+
 ## Existing architecture
 
 The implementation should follow [mode independence](../architecture/mode-independence.md):

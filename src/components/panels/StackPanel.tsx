@@ -8,6 +8,7 @@ import { cn } from '../../lib/utils';
 import { openProject, saveProject } from '../../lib/project';
 import { isNative, openProjectViaDialog, pickGifFiles, pickGifFolder, pickImageFolder } from '../../lib/native';
 import LibraryFolderButton from '../controls/LibraryFolderButton';
+import { keptAfterAppend, keptAfterReplace } from '../../lib/libraryDestinations';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import ModePicker, { ModeOption } from '../controls/ModePicker';
@@ -66,6 +67,12 @@ const SOURCE_CARD_ICON = 'rounded bg-ui-surface-raised p-1.5 text-ui-text-muted 
 const SOURCE_CARD_TITLE = 'text-xs font-bold text-ui-text';
 const SOURCE_CARD_HINT = 'mt-0.5 text-[10px] text-ui-text-subtle';
 const SOURCE_CARD_ALT = 'mt-2 w-full rounded py-1 text-[10px] text-ui-text-subtle transition-colors hover:text-ui-text focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent';
+
+// Tunnel and Rings share one source card; read whichever the active mode owns.
+function tunnelOrRingsAssetCount(): number {
+  const state = useStore.getState();
+  return (state.appMode === 'rings' ? state.ringsAssets : state.tunnelAssets).length;
+}
 
 export default function StackPanel() {
   const appMode = useStore(s => s.appMode);
@@ -782,7 +789,7 @@ function StackPanelContent() {
             <LibraryFolderButton
               destination="flythrough"
               label="Load GIF folder from library"
-              onReplace={files => onReplaceFlythroughAssets(files)}
+              onReplace={files => keptAfterReplace(() => onReplaceFlythroughAssets(files), () => useStore.getState().flythroughAssets.length)}
             >
               <button
                 type="button"
@@ -858,8 +865,8 @@ function StackPanelContent() {
               key={appMode}
               destination={appMode === 'rings' ? 'rings' : 'tunnel'}
               label="Load folder from library"
-              onAdd={files => onAddTunnelAssets(files)}
-              onReplace={files => onReplaceTunnelAssets(files)}
+              onAdd={files => keptAfterAppend(() => onAddTunnelAssets(files), tunnelOrRingsAssetCount)}
+              onReplace={files => keptAfterReplace(() => onReplaceTunnelAssets(files), tunnelOrRingsAssetCount)}
             >
               <button
                 type="button"
@@ -918,8 +925,8 @@ function StackPanelContent() {
             <LibraryFolderButton
               destination="gifVoronoi"
               label="Load GIF folder from library"
-              onAdd={files => onAddGifVoronoiAssets(files)}
-              onReplace={files => onReplaceGifVoronoiAssets(files)}
+              onAdd={files => keptAfterAppend(() => onAddGifVoronoiAssets(files), () => useStore.getState().gifVoronoiAssets.length)}
+              onReplace={files => keptAfterReplace(() => onReplaceGifVoronoiAssets(files), () => useStore.getState().gifVoronoiAssets.length)}
             >
               <button
                 type="button"
@@ -976,7 +983,7 @@ function StackPanelContent() {
             <LibraryFolderButton
               destination="landscapeTerrain"
               label="Load terrain folder from library"
-              onReplace={files => onReplaceLandscapeTerrainAssets(files)}
+              onReplace={files => keptAfterReplace(() => onReplaceLandscapeTerrainAssets(files), () => useStore.getState().landscapeTerrainAssets.length)}
             >
               <button type="button" onClick={() => void handleChooseLandscapeTerrainFolder()} className={SOURCE_CARD}>
                 <div className={SOURCE_CARD_RAIL} />
@@ -995,7 +1002,13 @@ function StackPanelContent() {
             <LibraryFolderButton
               destination="landscapeSky"
               label="Add sky folder from library"
-              onAdd={(files, name) => onAddLandscapeSkySource(files, name)}
+              onAdd={async (files, name) => {
+                const before = useStore.getState().landscapeSkySources.length;
+                await onAddLandscapeSkySource(files, name);
+                // The action adds no source when no GIF decodes.
+                const sources = useStore.getState().landscapeSkySources;
+                return sources.length > before ? sources[sources.length - 1].assets.length : 0;
+              }}
             >
               <button type="button" onClick={() => void handleChooseLandscapeSkyFolder()} className={cn(SOURCE_CARD, "py-2.5")}>
                 <div className={SOURCE_CARD_RAIL} />
