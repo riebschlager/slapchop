@@ -98,6 +98,8 @@ export default function CanvasWorkspace({ canvasRef }: { canvasRef: RefObject<HT
   const tunnelAssets = useStore(s => s.tunnelAssets);
   const grid = useStore(s => s.grid);
   const gridAssets = useStore(s => s.gridAssets);
+  const glitch = useStore(s => s.glitch);
+  const glitchAssets = useStore(s => s.glitchAssets);
   const rings = useStore(s => s.rings);
   const ringsAssets = useStore(s => s.ringsAssets);
   const tunnel = useStore(s => s.tunnel);
@@ -236,6 +238,10 @@ export default function CanvasWorkspace({ canvasRef }: { canvasRef: RefObject<HT
           }
           if (useStore.getState().appMode === 'gif-grid') {
             await useStore.getState().addGridAssets(files);
+            return;
+          }
+          if (useStore.getState().appMode === 'gif-glitch') {
+            await useStore.getState().addGlitchAssets(files);
             return;
           }
           if (useStore.getState().appMode === 'rings') {
@@ -1013,6 +1019,10 @@ export default function CanvasWorkspace({ canvasRef }: { canvasRef: RefObject<HT
       if (files.length > 0) void useStore.getState().addGridAssets(files).catch(error => window.alert(error instanceof Error ? error.message : 'Could not load GIFs.'));
       return;
     }
+    if (appMode === 'gif-glitch') {
+      if (files.length > 0) void useStore.getState().addGlitchAssets(files).catch(error => window.alert(error instanceof Error ? error.message : 'Could not load GIFs.'));
+      return;
+    }
     if (appMode === 'rings') {
       if (files.length > 0) void useStore.getState().addRingsAssets(files);
       return;
@@ -1070,7 +1080,7 @@ export default function CanvasWorkspace({ canvasRef }: { canvasRef: RefObject<HT
                   ? '3D Space'
                   : appMode === 'flythrough'
                     ? 'GIF Flythrough'
-                    : appMode === 'gif-paint' ? 'GIF Paint' : appMode === 'gif-grid' ? 'GIF Grid' : appMode === 'rings'
+                    : appMode === 'gif-paint' ? 'GIF Paint' : appMode === 'gif-grid' ? 'GIF Grid' : appMode === 'gif-glitch' ? 'GIF Glitch' : appMode === 'rings'
                       ? 'GIF Rings'
                     : appMode === 'tunnel'
                       ? 'GIF Tunnel'
@@ -1151,7 +1161,7 @@ export default function CanvasWorkspace({ canvasRef }: { canvasRef: RefObject<HT
         style={{
           width: design.width * scale,
           height: design.height * scale,
-          backgroundColor: appMode === 'gif-grid' ? grid.backgroundColor : appMode === 'rings'
+          backgroundColor: appMode === 'gif-grid' ? grid.backgroundColor : appMode === 'gif-glitch' ? glitch.backgroundColor : appMode === 'rings'
             ? rings.backgroundColor
             : appMode === 'tunnel'
             ? tunnel.voidColor
@@ -1181,6 +1191,9 @@ export default function CanvasWorkspace({ canvasRef }: { canvasRef: RefObject<HT
 
         {appMode === 'gif-grid' && gridAssets.length === 0 && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-xs text-ui-text-subtle">Choose a GIF folder in the Stack<br />to stretch it into motion</div>
+        )}
+        {appMode === 'gif-glitch' && glitchAssets.length === 0 && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-xs text-ui-text-subtle">Choose a GIF folder in the Stack<br />to datamosh into the scene</div>
         )}
         {appMode === 'rings' && ringsAssets.length === 0 && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-ui-text-subtle">Choose a GIF folder in the Stack to start your ring flight</div>

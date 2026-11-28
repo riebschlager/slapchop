@@ -23,6 +23,7 @@ export type LibraryDestinationId =
   | 'landscapeTerrain'
   | 'landscapeSky'
   | 'grid'
+  | 'glitch'
   | 'paint';
 
 // Each rule was read from the action's filter in src/store.ts or its helper:
@@ -40,9 +41,10 @@ export const LIBRARY_DESTINATION_RULES: Record<LibraryDestinationId, LibraryAcce
   // landscapeAssetsFromFiles (terrain and sky): GIF, drops parseGifFile nulls.
   landscapeTerrain: 'animatedGif',
   landscapeSky: 'animatedGif',
-  // loadAnimatedGifAssets (Grid and Paint): GIF, and throws for the whole load
+  // loadAnimatedGifAssets (Grid, Glitch, and Paint): GIF, and throws for the whole load
   // when any GIF fails to decode, so static GIFs must never reach it.
   grid: 'animatedGif',
+  glitch: 'animatedGif',
   paint: 'animatedGif',
 };
 

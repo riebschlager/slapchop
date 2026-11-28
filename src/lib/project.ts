@@ -1,5 +1,6 @@
 import { restorePaint, type SerializedPaint } from '../modes/paint/project';
 import { normalizeGrid, GridAsset, GridConfig } from '../modes/grid/model';
+import { normalizeGlitch, GlitchAsset, GlitchConfig } from '../modes/glitch/model';
 import { normalizeRings, RingsAsset, RingsConfig } from '../modes/rings/model';
 import { DocumentState, clearHistory, getDocumentSnapshot, useStore } from '../store';
 import { saveBlob } from './native';
@@ -235,6 +236,13 @@ interface ProjectFileV15 extends Omit<ProjectFileV14, 'version'> {
   appMode?: AppMode;
 }
 
+// V16 adds GIF Glitch's source library and datamosh collage configuration.
+interface ProjectFileV16 extends Omit<ProjectFileV15, 'version'> {
+  version: 16;
+  glitchAssets: { id: string; name: string; assetId: string }[];
+  glitch: GlitchConfig;
+}
+
 const APP_MODES: Record<AppMode, true> = {
   symmetry: true,
   polygon: true,
@@ -245,7 +253,8 @@ const APP_MODES: Record<AppMode, true> = {
   landscape: true,
   rings: true,
   'gif-grid': true,
-  'gif-paint': true
+  'gif-paint': true,
+  'gif-glitch': true
 };
 
 /**
@@ -259,7 +268,7 @@ export function restoreProjectAppMode(payload: { version: number; appMode?: unkn
   return typeof mode === 'string' && Object.hasOwn(APP_MODES, mode) ? mode as AppMode : null;
 }
 
-type ProjectFile = ProjectFileV1 | ProjectFileV2 | ProjectFileV3 | ProjectFileV4 | ProjectFileV5 | ProjectFileV6 | ProjectFileV7 | ProjectFileV8 | ProjectFileV9 | ProjectFileV10 | ProjectFileV11 | ProjectFileV12 | ProjectFileV13 | ProjectFileV14 | ProjectFileV15;
+type ProjectFile = ProjectFileV1 | ProjectFileV2 | ProjectFileV3 | ProjectFileV4 | ProjectFileV5 | ProjectFileV6 | ProjectFileV7 | ProjectFileV8 | ProjectFileV9 | ProjectFileV10 | ProjectFileV11 | ProjectFileV12 | ProjectFileV13 | ProjectFileV14 | ProjectFileV15 | ProjectFileV16;
 type MaterializedAsset = { src: string; gifData?: Layer['gifData'] };
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -388,6 +397,9 @@ export async function saveProject(): Promise<void> {
   const gridAssets = await Promise.all(doc.gridAssets.map(async source => ({
     id: source.id, name: source.name, assetId: await assetIdFor(source.src, source.name)
   })));
+  const glitchAssets = await Promise.all(doc.glitchAssets.map(async source => ({
+    id: source.id, name: source.name, assetId: await assetIdFor(source.src, source.name)
+  })));
   const paint: SerializedPaint = {
     version: doc.paint?.autopaint ? 2 : 1,
     autopaint: doc.paint?.autopaint,
@@ -396,12 +408,14 @@ export async function saveProject(): Promise<void> {
     }))),
     strokes: doc.paint?.strokes ?? []
   };
-  const payload: ProjectFileV15 = {
+  const payload: ProjectFileV16 = {
     app: 'slapchop',
-    version: 15,
+    version: 16,
     paint,
     gridAssets,
     grid: doc.grid,
+    glitchAssets,
+    glitch: doc.glitch,
     savedAt: new Date().toISOString(),
     canvasBg: doc.canvasBg,
     canvasAspect: doc.canvasAspect,
@@ -433,7 +447,7 @@ export async function saveProject(): Promise<void> {
 
 export async function openProject(file: File): Promise<void> {
   const payload = JSON.parse(await file.text()) as ProjectFile;
-  if (payload.app !== 'slapchop' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(payload.version)) {
+  if (payload.app !== 'slapchop' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(payload.version)) {
     throw new Error('Not a recognized slapchop project file.');
   }
 
@@ -573,18 +587,18 @@ export function restoreProjectDocument(
     ? { ...DEFAULT_LANDSCAPE, ...payload.landscape }
     : { ...DEFAULT_LANDSCAPE };
 
-  const ringsAssets: RingsAsset[] = (payload.version === 7 || payload.version === 8 || payload.version === 9 || payload.version === 10 || payload.version === 11 || payload.version === 12 || payload.version === 13 || payload.version === 14 || payload.version === 15) ? payload.ringsAssets.map(source => {
+  const ringsAssets: RingsAsset[] = payload.version >= 7 && 'ringsAssets' in payload ? payload.ringsAssets.map(source => {
     const { assetId, ...rest } = source;
     const asset = materialized.get(assetId);
     if (!asset) throw new Error(`GIF Rings source “${source.name}” is missing.`);
     return { ...rest, src: asset.src, gifData: asset.gifData };
   }) : [];
 
-  if ((payload.version === 9 || payload.version === 10 || payload.version === 11 || payload.version === 12 || payload.version === 13 || payload.version === 14 || payload.version === 15) && !Array.isArray(payload.gridAssets)) {
+  if (payload.version >= 9 && 'gridAssets' in payload && !Array.isArray(payload.gridAssets)) {
     throw new Error('GIF Grid library must be an array of sources.');
   }
   const gridIds = new Set<string>();
-  const gridAssets: GridAsset[] = (payload.version === 9 || payload.version === 10 || payload.version === 11 || payload.version === 12 || payload.version === 13 || payload.version === 14 || payload.version === 15) ? payload.gridAssets.map(source => {
+  const gridAssets: GridAsset[] = payload.version >= 9 && 'gridAssets' in payload ? payload.gridAssets.map(source => {
     if (!source || typeof source.id !== 'string' || !source.id || typeof source.name !== 'string'
       || typeof source.assetId !== 'string' || gridIds.has(source.id)) {
       throw new Error('GIF Grid contains an invalid or duplicate source.');
@@ -595,16 +609,33 @@ export function restoreProjectDocument(
     return { id: source.id, name: source.name, src: asset.src, gifData: asset.gifData };
   }) : [];
 
-  if ((payload.version === 12 || payload.version === 13 || payload.version === 14 || payload.version === 15) && !payload.paint) {
+  if (payload.version >= 16 && 'glitchAssets' in payload && !Array.isArray(payload.glitchAssets)) {
+    throw new Error('GIF Glitch library must be an array of sources.');
+  }
+  const glitchIds = new Set<string>();
+  const glitchAssets: GlitchAsset[] = payload.version >= 16 && 'glitchAssets' in payload ? payload.glitchAssets.map(source => {
+    if (!source || typeof source.id !== 'string' || !source.id || typeof source.name !== 'string'
+      || typeof source.assetId !== 'string' || glitchIds.has(source.id)) {
+      throw new Error('GIF Glitch contains an invalid or duplicate source.');
+    }
+    glitchIds.add(source.id);
+    const asset = materialized.get(source.assetId);
+    if (!asset?.gifData) throw new Error(`GIF Glitch source “${source.name}” could not be decoded.`);
+    return { id: source.id, name: source.name, src: asset.src, gifData: asset.gifData };
+  }) : [];
+
+  if (payload.version >= 12 && (!('paint' in payload) || !payload.paint)) {
     throw new Error(`GIF Paint document is missing from this V${payload.version} project.`);
   }
 
   return {
-    paint: restorePaint((payload.version === 12 || payload.version === 13 || payload.version === 14 || payload.version === 15) ? payload.paint : undefined, materialized),
+    paint: restorePaint(payload.version >= 12 && 'paint' in payload ? payload.paint : undefined, materialized),
     gridAssets,
-    grid: normalizeGrid((payload.version === 9 || payload.version === 10 || payload.version === 11 || payload.version === 12 || payload.version === 13 || payload.version === 14 || payload.version === 15) ? payload.grid : undefined),
+    grid: normalizeGrid(payload.version >= 9 && 'grid' in payload ? payload.grid : undefined),
+    glitchAssets,
+    glitch: normalizeGlitch(payload.version >= 16 && 'glitch' in payload ? payload.glitch : undefined),
     ringsAssets,
-    rings: normalizeRings(payload.version === 7 || payload.version === 8 || payload.version === 9 || payload.version === 10 || payload.version === 11 || payload.version === 12 || payload.version === 13 || payload.version === 14 || payload.version === 15 ? payload.rings : undefined),
+    rings: normalizeRings(payload.version >= 7 && 'rings' in payload ? payload.rings : undefined),
     layers,
     polygonLayers,
     mesh3dLayers,
@@ -626,9 +657,9 @@ export function restoreProjectDocument(
 
 function restoreCanvasAspect(payload: ProjectFile): CanvasAspect {
   // Every file before V15 was authored in the portrait frame.
-  if (payload.version !== 15) return DEFAULT_CANVAS_ASPECT;
+  if (payload.version < 15 || !('canvasAspect' in payload)) return DEFAULT_CANVAS_ASPECT;
   if (!isCanvasAspect(payload.canvasAspect)) {
-    throw new Error(`Unsupported canvas aspect “${String(payload.canvasAspect)}” in this V15 project.`);
+    throw new Error(`Unsupported canvas aspect “${String(payload.canvasAspect)}” in this V${payload.version} project.`);
   }
   return payload.canvasAspect;
 }
@@ -637,7 +668,7 @@ export function restorePolygonUnderpainting(
   payload: ProjectFile,
   materialized: ReadonlyMap<string, MaterializedAsset> = new Map()
 ): PolygonUnderpainting | null {
-  if ((payload.version !== 7 && payload.version !== 8 && payload.version !== 9 && payload.version !== 10 && payload.version !== 11 && payload.version !== 12 && payload.version !== 13 && payload.version !== 14 && payload.version !== 15) || !payload.polygonUnderpainting) return null;
+  if (payload.version < 7 || !('polygonUnderpainting' in payload) || !payload.polygonUnderpainting) return null;
   const { assetId, ...rest } = payload.polygonUnderpainting;
   const asset = materialized.get(assetId);
   if (!asset) throw new Error(`Tiled GIF underpainting “${rest.name}” is missing from the project file.`);
@@ -653,7 +684,7 @@ export function restorePolygonTextureFolder(
   payload: ProjectFile,
   materialized: ReadonlyMap<string, MaterializedAsset> = new Map()
 ): PolygonTextureFolder | null {
-  if ((payload.version !== 8 && payload.version !== 9 && payload.version !== 10 && payload.version !== 11 && payload.version !== 12 && payload.version !== 13 && payload.version !== 14 && payload.version !== 15) || !payload.polygonTextureFolder) return null;
+  if (payload.version < 8 || !('polygonTextureFolder' in payload) || !payload.polygonTextureFolder) return null;
   const { name, assets } = payload.polygonTextureFolder;
   const restored = assets.map(({ id, name: assetName, assetId }) => {
     const asset = materialized.get(assetId);

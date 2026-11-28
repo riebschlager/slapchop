@@ -1,6 +1,7 @@
 import PaintInspector from '../../modes/paint/PaintInspector';
 import ControlSection, { ControlSections, SectionActions } from '../controls/ControlSection';
 import GridInspector from '../../modes/grid/GridInspector';
+import GlitchInspector from '../../modes/glitch/GlitchInspector';
 import RingsInspector from '../../modes/rings/RingsInspector';
 import { useState } from 'react';
 import { Download, Video, Loader2, Radio, PanelRightOpen, Github } from 'lucide-react';
@@ -106,6 +107,8 @@ function InspectorPanelContent({ exportApi, liveOutputApi }: InspectorPanelProps
           <PaintInspector />
         ) : appMode === 'gif-grid' ? (
           <GridInspector />
+        ) : appMode === 'gif-glitch' ? (
+          <GlitchInspector />
         ) : appMode === 'rings' ? (
           <RingsInspector />
         ) : appMode === 'tunnel' ? (

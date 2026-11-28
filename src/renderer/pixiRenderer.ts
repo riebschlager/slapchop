@@ -2,6 +2,7 @@ import { GpuPaintRenderer } from '../modes/paint/gpuPaint';
 import { PaintPreviewRenderer } from '../modes/paint/preview';
 import { PaintRenderer } from '../modes/paint/renderer';
 import { resolveGrid } from '../modes/grid/model';
+import { GlitchRenderer } from '../modes/glitch/renderer';
 import { resolveRings } from '../modes/rings/model';
 import { mirroredTextureSource } from '../lib/textureMapping';
 import { TextureTiling } from '../types';
@@ -179,6 +180,11 @@ export class PixiSceneRenderer {
   private gpuPaintEnabled = typeof window !== 'undefined'
     && new URLSearchParams(window.location.search).get('paint') === 'gpu';
   private paintTexture: Texture | null = null;
+  private lastGlitchSession: GlitchRenderer | null = null;
+  private glitchPreviewRenderer: GlitchRenderer | null = null;
+  private glitchRenderer: GlitchRenderer | null = null;
+  private glitchSprite = new Sprite();
+  private glitchTexture: Texture | null = null;
   private gridContainer = new Container();
   private gridSprites: Sprite[] = [];
   private gridMeshes: MeshSimple[] = [];
@@ -246,7 +252,7 @@ export class PixiSceneRenderer {
   private constructor(renderer: Renderer) {
     this.renderer = renderer;
     this.stage.addChild(this.bg, this.root, this.mesh3dSprite, this.flythroughSprite, this.tunnelSprite, this.landscapeSprite);
-    this.root.addChild(this.paintSprite, this.gridContainer, this.ringsContainer, this.symContainer, this.polyContainer, this.gifVoronoiContainer);
+    this.root.addChild(this.paintSprite, this.glitchSprite, this.gridContainer, this.ringsContainer, this.symContainer, this.polyContainer, this.gifVoronoiContainer);
     this.gifVoronoiContainer.addChild(this.gifVoronoiGutterG);
     this.mesh3dSprite.visible = false;
     this.flythroughSprite.visible = false;
@@ -340,6 +346,7 @@ export class PixiSceneRenderer {
   destroy() {
     this.destroyed = true;
     this.releasePaint();
+    this.releaseGlitch();
     this.clearGridMeshes();
     for (const modes of this.mirroredTextures.values()) for (const texture of modes.values()) texture.destroy(true);
     this.mirroredTextures.clear();
@@ -380,7 +387,7 @@ export class PixiSceneRenderer {
     this.layout(
       width,
       height,
-      state.appMode === 'gif-grid' ? state.grid.backgroundColor : state.appMode === 'rings' ? state.rings.backgroundColor : state.appMode === 'tunnel'
+      state.appMode === 'gif-grid' ? state.grid.backgroundColor : state.appMode === 'gif-glitch' ? state.glitch.backgroundColor : state.appMode === 'rings' ? state.rings.backgroundColor : state.appMode === 'tunnel'
         ? state.tunnel.voidColor
         : state.appMode === 'gif-voronoi'
           ? state.gifVoronoi.backgroundColor
@@ -399,6 +406,8 @@ export class PixiSceneRenderer {
     if (this.gpuPaintPreview) this.gpuPaintPreview.container.visible = state.appMode === 'gif-paint' && preview;
     if (this.gpuPaintExport) this.gpuPaintExport.container.visible = state.appMode === 'gif-paint' && !preview;
     if (state.appMode !== 'gif-paint') this.releasePaint();
+    this.glitchSprite.visible = state.appMode === 'gif-glitch';
+    if (state.appMode !== 'gif-glitch') this.releaseGlitch();
     this.gridContainer.visible = state.appMode === 'gif-grid';
     if (state.appMode !== 'gif-grid') {
       this.clearGridMeshes();
@@ -472,6 +481,25 @@ export class PixiSceneRenderer {
       this.paintSprite.position.set(-this.design.width / 2, -this.design.height / 2);
       this.paintSprite.width = this.design.width;
       this.paintSprite.height = this.design.height;
+    } else if (state.appMode === 'gif-glitch') {
+      if (preview && !this.glitchPreviewRenderer) this.glitchPreviewRenderer = new GlitchRenderer(true);
+      if (!preview && !this.glitchRenderer) this.glitchRenderer = new GlitchRenderer();
+      const glitcher = preview ? this.glitchPreviewRenderer! : this.glitchRenderer!;
+      const canvas = glitcher.render(state.glitchAssets, state.glitch, t, width, height, this.design);
+      if (this.glitchTexture && (this.glitchTexture.source.width !== width || this.glitchTexture.source.height !== height || this.lastGlitchSession !== glitcher)) {
+        this.glitchSprite.texture = Texture.EMPTY;
+        this.glitchTexture.destroy(true);
+        this.glitchTexture = null;
+      }
+      if (!this.glitchTexture) {
+        this.glitchTexture = new Texture({ source: new ImageSource({ resource: canvas, autoGarbageCollect: false }) });
+        this.glitchSprite.texture = this.glitchTexture;
+      }
+      this.glitchTexture.source.update();
+      this.lastGlitchSession = glitcher;
+      this.glitchSprite.position.set(-this.design.width / 2, -this.design.height / 2);
+      this.glitchSprite.width = this.design.width;
+      this.glitchSprite.height = this.design.height;
     } else if (state.appMode === 'gif-grid') {
       this.syncGrid(t, state);
     } else if (state.appMode === 'rings') {
@@ -494,6 +522,17 @@ export class PixiSceneRenderer {
 
     this.syncMasterFx(t, state, width, height);
     this.sweepTextures(state);
+  }
+
+  private releaseGlitch() {
+    this.glitchSprite.texture = Texture.EMPTY;
+    this.glitchTexture?.destroy(true);
+    this.glitchTexture = null;
+    this.glitchPreviewRenderer?.destroy();
+    this.glitchPreviewRenderer = null;
+    this.lastGlitchSession = null;
+    this.glitchRenderer?.destroy();
+    this.glitchRenderer = null;
   }
 
   private releasePaint() {

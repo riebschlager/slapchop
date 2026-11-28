@@ -56,6 +56,7 @@ describe('LIBRARY_DESTINATION_RULES', () => {
       landscapeTerrain: 'animatedGif',
       landscapeSky: 'animatedGif',
       grid: 'animatedGif',
+      glitch: 'animatedGif',
       paint: 'animatedGif',
     });
   });

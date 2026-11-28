@@ -1,8 +1,9 @@
 import PaintLibrary from '../../modes/paint/PaintLibrary';
 import ControlSection, { ControlSections, SectionActions } from '../controls/ControlSection';
 import GridLibrary from '../../modes/grid/GridLibrary';
+import GlitchLibrary from '../../modes/glitch/GlitchLibrary';
 import React, { useRef } from 'react';
-import { Image as ImageIcon, Shapes, PenTool, Brush, Sparkles, Undo2, Redo2, Save, FolderOpen, Layers, PanelLeftOpen, Box, Rocket, FolderInput, Trash2, Circle, Grid2X2, Mountain, Sun, Library } from 'lucide-react';
+import { Image as ImageIcon, Shapes, PenTool, Brush, Sparkles, Undo2, Redo2, Save, FolderOpen, Layers, PanelLeftOpen, Box, Rocket, FolderInput, Trash2, Circle, Grid2X2, Mountain, Sun, Library, Zap } from 'lucide-react';
 import { redo, undo, useStore } from '../../store';
 import { cn } from '../../lib/utils';
 import { openProject, saveProject } from '../../lib/project';
@@ -37,6 +38,7 @@ const MODE_OPTIONS: ModeOption<AppMode>[] = [
   { value: 'rings', label: 'GIF Rings', description: 'Fly through endless rings of repeated GIFs', icon: Circle },
   { value: 'tunnel', label: 'GIF Tunnel', description: 'Procedural wallpapered infinite tunnel', icon: Circle },
   { value: 'gif-grid', label: 'GIF Grid', description: 'Elastic rows and columns of animated GIFs', icon: Grid2X2 },
+  { value: 'gif-glitch', label: 'GIF Glitch', description: 'Layered GIFs that datamosh into the frame', icon: Zap },
   { value: 'gif-voronoi', label: 'GIF Voronoi', description: 'Folder-fed animated cell mosaic', icon: Grid2X2 },
   { value: 'landscape', label: 'GIF Landscape', description: 'Noise terrain beneath a concentric GIF sky', icon: Mountain }
 ];
@@ -919,6 +921,7 @@ function StackPanelContent() {
       {/* MODE 6: GIF VORONOI */}
       {appMode === 'gif-paint' && <PaintLibrary />}
       {appMode === 'gif-grid' && <GridLibrary />}
+      {appMode === 'gif-glitch' && <GlitchLibrary />}
       {appMode === 'gif-voronoi' && (
         <>
           <ControlSection sectionKey="stack-Sources" title="Sources" className="shrink-0 max-h-[55vh] overflow-y-auto">
