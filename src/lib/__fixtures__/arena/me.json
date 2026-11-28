@@ -1,0 +1,17 @@
+{
+  "id": 1000001,
+  "type": "User",
+  "name": "Fixture User",
+  "slug": "fixture-user",
+  "username": "fixture-user",
+  "avatar": null,
+  "initials": "FU",
+  "created_at": "2020-01-01T00:00:00Z",
+  "updated_at": "2026-11-01T00:00:00Z",
+  "bio": null,
+  "badge": null,
+  "tier": "free",
+  "counts": { "channels": 3, "followers": 0, "following": 0, "notifications": 0 },
+  "email": "redacted@example.invalid",
+  "_links": { "self": { "href": "https://api.are.na/v3/users/1000001" } }
+}

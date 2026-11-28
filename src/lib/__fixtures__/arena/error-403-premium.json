@@ -1,0 +1,7 @@
+{
+  "error": "Forbidden",
+  "code": 403,
+  "details": {
+    "message": "This endpoint requires a Premium subscription"
+  }
+}

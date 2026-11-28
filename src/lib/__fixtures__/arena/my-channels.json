@@ -1,0 +1,55 @@
+{
+  "data": [
+    {
+      "id": 2000001,
+      "type": "Channel",
+      "slug": "fixture-gif-shelf",
+      "title": "Fixture GIF shelf",
+      "description": null,
+      "state": "available",
+      "visibility": "closed",
+      "created_at": "2024-03-01T00:00:00Z",
+      "updated_at": "2026-11-20T00:00:00Z",
+      "metadata": null,
+      "owner": { "id": 1000001, "type": "User", "name": "Fixture User", "slug": "fixture-user", "username": "fixture-user", "avatar": null, "initials": "FU" },
+      "counts": { "blocks": 0, "channels": 3, "contents": 3, "collaborators": 0 },
+      "_links": { "self": { "href": "https://api.are.na/v3/channels/2000001" } }
+    },
+    {
+      "id": 2000002,
+      "type": "Channel",
+      "slug": "private-channel-a1b2c3",
+      "title": "Private channel",
+      "description": null,
+      "state": "available",
+      "visibility": "private",
+      "created_at": "2023-05-01T00:00:00Z",
+      "updated_at": "2026-10-02T00:00:00Z",
+      "metadata": null,
+      "owner": { "id": 1000001, "type": "User", "name": "Fixture User", "slug": "fixture-user", "username": "fixture-user", "avatar": null, "initials": "FU" },
+      "counts": { "blocks": 12, "channels": 0, "contents": 12, "collaborators": 0 },
+      "_links": { "self": { "href": "https://api.are.na/v3/channels/2000002" } }
+    },
+    {
+      "id": 2000003,
+      "type": "Channel",
+      "slug": "broken-entry",
+      "title": "Missing counts",
+      "state": "available",
+      "visibility": "public",
+      "created_at": "2023-05-01T00:00:00Z",
+      "updated_at": "2026-10-01T00:00:00Z",
+      "owner": { "id": 1000001, "type": "User", "name": "Fixture User", "slug": "fixture-user", "username": "fixture-user", "avatar": null, "initials": "FU" },
+      "_links": {}
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "next_page": 2,
+    "prev_page": null,
+    "per_page": 3,
+    "total_pages": 2,
+    "total_count": 5,
+    "has_more_pages": true
+  }
+}

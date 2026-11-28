@@ -1,0 +1,7 @@
+{
+  "error": "Forbidden",
+  "code": 403,
+  "details": {
+    "message": "You do not have permission to access this resource."
+  }
+}
