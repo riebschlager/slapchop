@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, FolderOpen, Plus, X } from 'lucide-react';
 import { useStore } from '../../store';
 import { isNative, pickGifFiles, pickGifFolder } from '../../lib/native';
 import LibraryFolderButton from '../../components/controls/LibraryFolderButton';
+import { keptAfterReplace } from '../../lib/libraryDestinations';
 
 const buttonClass = 'rounded border border-ui-border px-2 py-2 text-xs text-ui-text-muted hover:border-ui-accent hover:text-ui-text focus-visible:ring-2 focus-visible:ring-ui-accent disabled:opacity-40';
 export default function GridLibrary() {
@@ -39,7 +40,7 @@ export default function GridLibrary() {
       destination="grid"
       label="Load GIF folder from library"
       disabled={busy}
-      onReplace={files => useStore.getState().replaceGridAssets(files)}
+      onReplace={files => keptAfterReplace(() => useStore.getState().replaceGridAssets(files), () => useStore.getState().gridAssets.length)}
     >
       <button type="button" disabled={busy} onClick={() => void choose(true)} className={`${buttonClass} flex w-full items-center gap-2`}>
         <FolderOpen className="size-4 text-ui-accent" /><span>{busy ? 'Decoding GIFs…' : 'Choose GIF folder'}</span>

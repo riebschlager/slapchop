@@ -212,12 +212,33 @@ describe('folderToFiles', () => {
     expect(await files[1].text()).toBe('GIF89a-fake');
   });
 
+  it('pairs each item with its own file from one manifest read', async () => {
+    const folder = await library.create('Pairs');
+    const gif = await storeImage('GIF89a-pair', 'image/gif', true);
+    const png = await storeImage('png-pair');
+    const { added } = await library.addItems(folder.id, [
+      { contentHash: png, name: 'still' },
+      { contentHash: gif, name: 'loop' },
+    ]);
+    await library.reorder(folder.id, [added[1].id, added[0].id]);
+
+    const { folder: read, entries } = await library.folderToEntries(folder.id);
+    expect(read.name).toBe('Pairs');
+    expect(entries.map(({ item }) => item.id)).toEqual([added[1].id, added[0].id]);
+    expect(entries.map(({ item, file }) => [item.contentHash, file.name, file.type])).toEqual([
+      [gif, 'loop.gif', 'image/gif'],
+      [png, 'still.png', 'image/png'],
+    ]);
+    expect(await entries[0].file.text()).toBe('GIF89a-pair');
+  });
+
   it('fails loudly when a referenced blob is missing', async () => {
     const folder = await library.create('Broken');
     const hash = await storeImage('gone');
     await library.addItems(folder.id, [{ contentHash: hash, name: 'gone' }]);
     await assets.remove(hash);
     await expect(library.folderToFiles(folder.id)).rejects.toThrow(/"gone" in library folder "Broken" is missing/);
+    await expect(library.folderToEntries(folder.id)).rejects.toThrow(/"gone" in library folder "Broken" is missing/);
   });
 });
 

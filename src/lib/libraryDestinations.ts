@@ -72,21 +72,27 @@ export function countLibraryItems(items: readonly ClassifiableItem[], rule: Libr
   return counts;
 }
 
+interface ClassifiableEntry {
+  item: ClassifiableItem;
+  file: File;
+}
+
 /**
- * Pairs `folderToFiles` output with the manifest it was built from and keeps
- * only the files the destination accepts. `folderToFiles` returns one file per
- * item in folder order; a mismatch means the folder changed between the two
- * reads, so the load stops rather than guess which file is which.
+ * Keeps only the files the destination accepts. Entries come from one
+ * `folderToEntries` read, so each file is already paired with its item.
  */
-export function selectAcceptedFiles(
-  items: readonly ClassifiableItem[],
-  files: readonly File[],
-  rule: LibraryAcceptRule,
-): File[] {
-  if (files.length !== items.length || files.some((file, index) => file.type !== items[index].mimeType)) {
-    throw new Error('The library folder changed while it was loading. Try again.');
-  }
-  return files.filter((_, index) => classifyLibraryItem(items[index], rule) === 'accepted');
+export function selectAcceptedFiles(entries: readonly ClassifiableEntry[], rule: LibraryAcceptRule): File[] {
+  return entries.filter((entry) => classifyLibraryItem(entry.item, rule) === 'accepted').map((entry) => entry.file);
+}
+
+/**
+ * `kept` is what the destination reports holding from this load. It can fall
+ * short of `accepted` when a file the stored flags called usable fails to
+ * decode (Voronoi and Landscape drop those silently). It is clamped so a
+ * concurrent edit to the destination can't report more than was handed over.
+ */
+function clampKept(counts: LibraryItemCounts, kept: number): number {
+  return Number.isFinite(kept) ? Math.max(0, Math.min(counts.accepted, Math.round(kept))) : 0;
 }
 
 function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
@@ -114,11 +120,24 @@ export function describeUsable(counts: LibraryItemCounts): string {
   return `${items} · ${counts.accepted} usable`;
 }
 
-/** Status line after a successful load, e.g. "12 loaded · 3 static images skipped (this mode needs animated GIFs)". */
-export function describeLoadResult(counts: LibraryItemCounts, rule: LibraryAcceptRule): string {
-  const loaded = `${counts.accepted} loaded`;
+/**
+ * Status line after the action resolved, e.g. "12 loaded · 3 static images
+ * skipped (this mode needs animated GIFs) · 1 couldn’t be decoded".
+ */
+export function describeLoadResult(counts: LibraryItemCounts, rule: LibraryAcceptRule, kept: number): string {
+  const loaded = clampKept(counts, kept);
+  const undecoded = counts.accepted - loaded;
+  const parts = [`${loaded} loaded`];
   const skipped = skippedPhrase(counts);
-  return skipped ? `${loaded} · ${skipped} (this mode needs ${RULE_NEEDS[rule]})` : loaded;
+  if (skipped) parts.push(`${skipped} (this mode needs ${RULE_NEEDS[rule]})`);
+  if (undecoded > 0) parts.push(`${undecoded} couldn’t be decoded`);
+  return parts.join(' · ');
+}
+
+/** A load is clean when the destination kept every item in the folder. */
+export function isCleanLoad(counts: LibraryItemCounts, kept: number): boolean {
+  const loaded = clampKept(counts, kept);
+  return loaded > 0 && loaded === counts.total;
 }
 
 /**
@@ -130,4 +149,24 @@ export function describeNothingUsable(folderName: string, counts: LibraryItemCou
   if (counts.total === 0) return `“${folderName}” is empty. Add images to it in the Library.`;
   const skipped = skippedPhrase(counts);
   return `“${folderName}” has no ${RULE_NEEDS[rule]} this mode can use${skipped ? ` (${skipped})` : ''}.`;
+}
+
+/**
+ * Runs a replacing action and reads back how many sources the destination
+ * now holds. Read-only on the destination: the action is unchanged.
+ */
+export async function keptAfterReplace(run: () => Promise<unknown>, count: () => number): Promise<number> {
+  await run();
+  return count();
+}
+
+/**
+ * Runs an appending action and reads back how many sources it added. Another
+ * load landing at the same moment can skew the delta; `describeLoadResult`
+ * clamps it to what this load handed over.
+ */
+export async function keptAfterAppend(run: () => Promise<unknown>, count: () => number): Promise<number> {
+  const before = count();
+  await run();
+  return count() - before;
 }

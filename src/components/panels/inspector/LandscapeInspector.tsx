@@ -136,7 +136,15 @@ export default function LandscapeInspector() {
             key={selectedSkySource.id}
             destination="landscapeSky"
             label="Replace from library"
-            onReplace={(files, name) => replaceSkySource(selectedSkySource.id, files, name)}
+            onReplace={async (files, name) => {
+              const id = selectedSkySource.id;
+              const readAssets = () => useStore.getState().landscapeSkySources.find(source => source.id === id)?.assets;
+              const previous = readAssets();
+              await replaceSkySource(id, files, name);
+              // The action leaves the source untouched when no GIF decodes.
+              const next = readAssets();
+              return next && next !== previous ? next.length : 0;
+            }}
           />
           <TextureTilingControl value={selectedSkySource.textureTiling} onChange={textureTiling => updateSkySource(selectedSkySource.id, { textureTiling })} />
           <Slider label="Tile Size" display={`${selectedSkySource.textureScale.toFixed(2)}×`} value={selectedSkySource.textureScale} min={0.35} max={3} step={0.01} onChange={textureScale => updateSkySource(selectedSkySource.id, { textureScale })} />

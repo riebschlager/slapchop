@@ -7,6 +7,9 @@ import {
   describeLoadResult,
   describeNothingUsable,
   describeUsable,
+  isCleanLoad,
+  keptAfterAppend,
+  keptAfterReplace,
   selectAcceptedFiles,
 } from './libraryDestinations';
 
@@ -72,18 +75,17 @@ describe('countLibraryItems', () => {
 });
 
 describe('selectAcceptedFiles', () => {
-  it('keeps accepted files in folder order', () => {
-    const files = [file('a.gif', 'image/gif'), file('b.png', 'image/png'), file('c.gif', 'image/gif'), file('d.gif', 'image/gif')];
-    const items = [animatedGif, png, staticGif, animatedGif];
-    expect(selectAcceptedFiles(items, files, 'animatedGif').map((f) => f.name)).toEqual(['a.gif', 'd.gif']);
-    expect(selectAcceptedFiles(items, files, 'gif').map((f) => f.name)).toEqual(['a.gif', 'c.gif', 'd.gif']);
-    expect(selectAcceptedFiles(items, files, 'image')).toHaveLength(4);
-  });
-
-  it('refuses files that no longer line up with the manifest', () => {
-    expect(() => selectAcceptedFiles([animatedGif], [], 'image')).toThrow(/changed while it was loading/);
-    expect(() => selectAcceptedFiles([animatedGif, png], [file('a.png', 'image/png'), file('b.gif', 'image/gif')], 'image'))
-      .toThrow(/changed while it was loading/);
+  it('keeps accepted files in folder order, paired with their own items', () => {
+    const entries = [
+      { item: animatedGif, file: file('a.gif', 'image/gif') },
+      { item: png, file: file('b.png', 'image/png') },
+      { item: staticGif, file: file('c.gif', 'image/gif') },
+      { item: animatedGif, file: file('d.gif', 'image/gif') },
+    ];
+    expect(selectAcceptedFiles(entries, 'animatedGif').map((f) => f.name)).toEqual(['a.gif', 'd.gif']);
+    expect(selectAcceptedFiles(entries, 'gif').map((f) => f.name)).toEqual(['a.gif', 'c.gif', 'd.gif']);
+    expect(selectAcceptedFiles(entries, 'image')).toHaveLength(4);
+    expect(selectAcceptedFiles([], 'image')).toEqual([]);
   });
 });
 
@@ -96,20 +98,40 @@ describe('summary copy', () => {
   });
 
   it('reports a clean load', () => {
-    expect(describeLoadResult(countLibraryItems([animatedGif, animatedGif], 'animatedGif'), 'animatedGif')).toBe('2 loaded');
+    const counts = countLibraryItems([animatedGif, animatedGif], 'animatedGif');
+    expect(describeLoadResult(counts, 'animatedGif', 2)).toBe('2 loaded');
+    expect(isCleanLoad(counts, 2)).toBe(true);
+  });
+
+  it('reports what the destination kept when flagged-animated GIFs fail to decode', () => {
+    const counts = countLibraryItems([animatedGif, animatedGif, animatedGif, staticGif], 'animatedGif');
+    expect(describeLoadResult(counts, 'animatedGif', 1))
+      .toBe('1 loaded · 1 static image skipped (this mode needs animated GIFs) · 2 couldn’t be decoded');
+    expect(describeLoadResult(countLibraryItems([animatedGif], 'animatedGif'), 'animatedGif', 0)).toBe('0 loaded · 1 couldn’t be decoded');
+    expect(isCleanLoad(countLibraryItems([animatedGif, animatedGif], 'animatedGif'), 1)).toBe(false);
+    expect(isCleanLoad(countLibraryItems([animatedGif], 'animatedGif'), 0)).toBe(false);
+  });
+
+  it('clamps a kept count outside what was handed over', () => {
+    const counts = countLibraryItems([animatedGif, staticGif], 'animatedGif');
+    // A concurrent append to the destination must not inflate the count.
+    expect(describeLoadResult(counts, 'animatedGif', 5)).toBe('1 loaded · 1 static image skipped (this mode needs animated GIFs)');
+    expect(describeLoadResult(counts, 'animatedGif', -3)).toBe('0 loaded · 1 static image skipped (this mode needs animated GIFs) · 1 couldn’t be decoded');
+    expect(describeLoadResult(counts, 'animatedGif', Number.NaN)).toBe('0 loaded · 1 static image skipped (this mode needs animated GIFs) · 1 couldn’t be decoded');
+    expect(isCleanLoad(counts, 1)).toBe(false);
   });
 
   it('reports static images skipped by an animated-GIF destination', () => {
     const counts = countLibraryItems([...Array(12).fill(animatedGif), staticGif, staticGif, staticGif], 'animatedGif');
-    expect(describeLoadResult(counts, 'animatedGif')).toBe('12 loaded · 3 static images skipped (this mode needs animated GIFs)');
+    expect(describeLoadResult(counts, 'animatedGif', 12)).toBe('12 loaded · 3 static images skipped (this mode needs animated GIFs)');
   });
 
   it('names the skip reason when it is uniform and falls back to “images” when mixed', () => {
-    expect(describeLoadResult(countLibraryItems([animatedGif, png], 'gif'), 'gif'))
+    expect(describeLoadResult(countLibraryItems([animatedGif, png], 'gif'), 'gif', 1))
       .toBe('1 loaded · 1 non-GIF image skipped (this mode needs GIFs)');
-    expect(describeLoadResult(countLibraryItems([animatedGif, staticGif], 'animatedGif'), 'animatedGif'))
+    expect(describeLoadResult(countLibraryItems([animatedGif, staticGif], 'animatedGif'), 'animatedGif', 1))
       .toBe('1 loaded · 1 static image skipped (this mode needs animated GIFs)');
-    expect(describeLoadResult(countLibraryItems([animatedGif, staticGif, animatedWebp], 'animatedGif'), 'animatedGif'))
+    expect(describeLoadResult(countLibraryItems([animatedGif, staticGif, animatedWebp], 'animatedGif'), 'animatedGif', 1))
       .toBe('1 loaded · 2 images skipped (this mode needs animated GIFs)');
   });
 
@@ -120,5 +142,25 @@ describe('summary copy', () => {
       .toBe('“Stills” has no animated GIFs this mode can use (3 images skipped).');
     expect(describeNothingUsable('Pngs', countLibraryItems([png, jpeg], 'gif'), 'gif'))
       .toBe('“Pngs” has no GIFs this mode can use (2 non-GIF images skipped).');
+  });
+});
+
+describe('kept counts', () => {
+  it('reads the destination size after a replace', async () => {
+    let assets = ['old', 'old'];
+    const kept = await keptAfterReplace(async () => { assets = ['a', 'b', 'c']; }, () => assets.length);
+    expect(kept).toBe(3);
+  });
+
+  it('reads the growth after an append, including decode drops', async () => {
+    const assets = ['old'];
+    // Three files handed over; the action dropped one that failed to decode.
+    const kept = await keptAfterAppend(async () => { assets.push('a', 'b'); }, () => assets.length);
+    expect(kept).toBe(2);
+  });
+
+  it('propagates an action failure instead of reporting a count', async () => {
+    await expect(keptAfterReplace(async () => { throw new Error('bad gif'); }, () => 0)).rejects.toThrow('bad gif');
+    await expect(keptAfterAppend(async () => { throw new Error('bad gif'); }, () => 0)).rejects.toThrow('bad gif');
   });
 });

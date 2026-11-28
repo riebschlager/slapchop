@@ -1,7 +1,9 @@
 // Provider access tokens. Tokens live in memory for the session by default;
 // "remember on this device" also writes them to localStorage, which any script
-// on the same origin can read. Browser and desktop share this path for now; a
-// macOS Keychain adapter can replace the remembered copy later.
+// on the same origin can read. Browser and desktop share this path: on desktop
+// it is the app's WKWebView storage. A macOS Keychain adapter was considered
+// and deferred (it needs a new native dependency); it would replace only the
+// remembered copy, behind the same functions.
 //
 // Invariant: a token value never appears in a thrown error, a log line, or any
 // other string this module produces. Messages name the provider only.
