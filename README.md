@@ -222,8 +222,7 @@ for the product decision and incremental architecture direction.
 
 The Library (the library icon in the Stack header, or **File › Library…** /
 ⇧⌘L on desktop) collects images into named **virtual folders** stored on this
-device. Phase 4 will let any "Load folder" control load a virtual folder; for
-now the Library is where folders are built and managed.
+device, and any folder destination can load one.
 
 - **Connect.** Open Settings from the Library (⌘, on desktop) and paste an
   Are.na personal access token
@@ -249,6 +248,16 @@ now the Library is where folders are built and managed.
 - **Folders.** Rename, reorder (drag, or Space and the arrow keys on the
   handle), remove items, or delete a folder. Each item links back to its Are.na
   block and original source. Storage used is shown per folder and in total.
+- **Load a folder.** The library button beside each folder control (texture
+  folder, Flythrough, Tunnel, Rings, Voronoi, Landscape terrain and sky, Grid,
+  Paint) lists your folders with how many items that destination can use.
+  Tunnel, Rings, Voronoi and Paint offer Add or Replace; the other
+  destinations replace, and a selected Landscape sky folder is replaced from
+  the Inspector. Items a mode can't use
+  are skipped and counted (for example, static images in a mode that needs
+  animated GIFs), and a folder with nothing usable leaves the current sources
+  alone. Saved projects embed the loaded images, so they open without the
+  Library, a token, or a network connection.
 
 Library data lives in this browser profile's IndexedDB (or the desktop app's
 own WebView storage), never in `.slapchop` projects or undo history. In a

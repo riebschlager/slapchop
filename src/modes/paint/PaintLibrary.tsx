@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Brush, Eye, EyeOff, FolderOpen, Plus, Trash2, X } from 'lucide-react';
 import ControlSection from '../../components/controls/ControlSection';
 import { isNative, pickGifFiles, pickGifFolder } from '../../lib/native';
+import LibraryFolderButton from '../../components/controls/LibraryFolderButton';
 import { cn } from '../../lib/utils';
 import { useStore } from '../../store';
 
@@ -35,7 +36,15 @@ export default function PaintLibrary() {
   };
   return <div className="min-h-0 overflow-y-auto pb-3">
     <ControlSection sectionKey="paint-library" title="GIF paint sources">
-      <button type="button" disabled={busy} className={`${button} flex w-full items-center gap-2`} onClick={() => void choose(true)}><FolderOpen className="size-4 text-ui-accent" />{busy ? 'Decoding GIFs…' : 'Choose GIF folder'}</button>
+      <LibraryFolderButton
+        destination="paint"
+        label="Load GIF folder from library"
+        disabled={busy}
+        onAdd={files => useStore.getState().loadPaintAssets(files, false)}
+        onReplace={files => useStore.getState().loadPaintAssets(files, true)}
+      >
+        <button type="button" disabled={busy} className={`${button} flex w-full items-center gap-2`} onClick={() => void choose(true)}><FolderOpen className="size-4 text-ui-accent" />{busy ? 'Decoding GIFs…' : 'Choose GIF folder'}</button>
+      </LibraryFolderButton>
       <button type="button" disabled={busy} className={`${button} flex w-full items-center gap-2`} onClick={() => void choose(false)}><Plus className="size-4" />Add GIF files</button>
       <input ref={folder} type="file" multiple accept="image/gif,.gif" className="hidden" onChange={e => { void load(Array.from(e.target.files ?? []), true); e.target.value = ''; }} />
       <input ref={files} type="file" multiple accept="image/gif,.gif" className="hidden" onChange={e => { void load(Array.from(e.target.files ?? []), false); e.target.value = ''; }} />

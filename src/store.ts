@@ -136,7 +136,8 @@ export interface AppState extends DocumentState {
   setPolygonUnderpainting: (underpainting: PolygonUnderpainting | null) => void;
   updatePolygonUnderpainting: (updates: Partial<Pick<PolygonUnderpainting, 'visible' | 'opacity'>>) => void;
   /** Resolves to the number of usable images; an empty folder leaves the current one in place. */
-  loadPolygonTextureFolder: (files: File[]) => Promise<number>;
+  /** `name` overrides the folder name read from `webkitRelativePath` (library folders have none). */
+  loadPolygonTextureFolder: (files: File[], name?: string) => Promise<number>;
   setPolygonTextureFolder: (folder: PolygonTextureFolder | null) => void;
   shufflePolygonTexture: (id: string) => void;
 
@@ -196,8 +197,9 @@ export interface AppState extends DocumentState {
   // GIF Landscape terrain atlas, concentric sky sources, and scene
   replaceLandscapeTerrainAssets: (files: File[]) => Promise<void>;
   clearLandscapeTerrainAssets: () => void;
-  addLandscapeSkySource: (files: File[]) => Promise<void>;
-  replaceLandscapeSkySource: (id: string, files: File[]) => Promise<void>;
+  /** `name` overrides the folder name read from `webkitRelativePath` (library folders have none). */
+  addLandscapeSkySource: (files: File[], name?: string) => Promise<void>;
+  replaceLandscapeSkySource: (id: string, files: File[], name?: string) => Promise<void>;
   removeLandscapeSkySource: (id: string) => void;
   selectLandscapeSkySource: (id: string | null) => void;
   updateLandscapeSkySource: (id: string, updates: Partial<LandscapeSkySource>) => void;
@@ -654,10 +656,10 @@ export const useStore = create<AppState>()(
       updatePolygonUnderpainting: (updates) => set(s => ({
         polygonUnderpainting: s.polygonUnderpainting ? { ...s.polygonUnderpainting, ...updates } : null
       })),
-      loadPolygonTextureFolder: async (files) => {
+      loadPolygonTextureFolder: async (files, name) => {
         const assets = (await imageAssetsFromFiles(files)).map(({ id, name, src, gifData }) => ({ id, name, src, gifData }));
         if (assets.length === 0) return 0;
-        get().setPolygonTextureFolder({ name: landscapeFolderName(files, 'Texture folder'), assets });
+        get().setPolygonTextureFolder({ name: name ?? landscapeFolderName(files, 'Texture folder'), assets });
         return assets.length;
       },
       setPolygonTextureFolder: (folder) => {
@@ -832,12 +834,12 @@ export const useStore = create<AppState>()(
         landscapeTerrainAssets: await landscapeAssetsFromFiles(files)
       }),
       clearLandscapeTerrainAssets: () => set({ landscapeTerrainAssets: [] }),
-      addLandscapeSkySource: async (files) => {
+      addLandscapeSkySource: async (files, name) => {
         const assets = await landscapeAssetsFromFiles(files);
         if (assets.length === 0) return;
         const source: LandscapeSkySource = {
           id: crypto.randomUUID(),
-          name: landscapeFolderName(files, `Sky source ${get().landscapeSkySources.length + 1}`),
+          name: name ?? landscapeFolderName(files, `Sky source ${get().landscapeSkySources.length + 1}`),
           assets,
           textureScale: 1,
           textureOffsetX: 0,
@@ -850,12 +852,12 @@ export const useStore = create<AppState>()(
           selectedLandscapeSkySourceId: source.id
         }));
       },
-      replaceLandscapeSkySource: async (id, files) => {
+      replaceLandscapeSkySource: async (id, files, name) => {
         const assets = await landscapeAssetsFromFiles(files);
         if (assets.length === 0) return;
         set(s => ({
           landscapeSkySources: s.landscapeSkySources.map(source => source.id === id
-            ? { ...source, name: landscapeFolderName(files, source.name), assets }
+            ? { ...source, name: name ?? landscapeFolderName(files, source.name), assets }
             : source)
         }));
       },
