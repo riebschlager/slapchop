@@ -5,6 +5,8 @@ import CanvasWorkspace from './CanvasWorkspace';
 import { useExport } from '../hooks/useExport';
 import { useLiveOutput } from '../hooks/useLiveOutput';
 import WelcomeModal from './modals/WelcomeModal';
+import LibraryModal from './modals/LibraryModal';
+import SettingsModal from './modals/SettingsModal';
 
 // Three columns: Stack (list) | Stage (canvas) | Inspector (selection detail
 // + docked Output). The canvas element is created here, not inside
@@ -22,6 +24,8 @@ export default function AppShell() {
       <CanvasWorkspace canvasRef={canvasRef} />
       <InspectorPanel exportApi={exportApi} liveOutputApi={liveOutputApi} />
       <WelcomeModal />
+      <LibraryModal />
+      <SettingsModal />
     </>
   );
 }

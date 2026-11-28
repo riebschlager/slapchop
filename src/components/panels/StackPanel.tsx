@@ -2,7 +2,7 @@ import PaintLibrary from '../../modes/paint/PaintLibrary';
 import ControlSection, { ControlSections, SectionActions } from '../controls/ControlSection';
 import GridLibrary from '../../modes/grid/GridLibrary';
 import React, { useRef } from 'react';
-import { Image as ImageIcon, Shapes, PenTool, Brush, Sparkles, Undo2, Redo2, Save, FolderOpen, Layers, PanelLeftOpen, Box, Rocket, FolderInput, Trash2, Circle, Grid2X2, Mountain, Sun } from 'lucide-react';
+import { Image as ImageIcon, Shapes, PenTool, Brush, Sparkles, Undo2, Redo2, Save, FolderOpen, Layers, PanelLeftOpen, Box, Rocket, FolderInput, Trash2, Circle, Grid2X2, Mountain, Sun, Library } from 'lucide-react';
 import { redo, undo, useStore } from '../../store';
 import { cn } from '../../lib/utils';
 import { openProject, saveProject } from '../../lib/project';
@@ -22,6 +22,7 @@ import GifVoronoiAssetRow from './GifVoronoiAssetRow';
 import BrushSettingsFields from './inspector/polygon/BrushSettingsFields';
 import { AppMode, Mesh3dPrimitive } from '../../types';
 import { MESH3D_PRIMITIVE_EMOJI } from '../../lib/mesh3dUtils';
+import { showLibrary } from '../../lib/appEvents';
 
 const STACK_PANEL_DEFAULTS = { storageKey: 'slapchop:panel:stack', defaultWidth: 264, minWidth: 200, maxWidth: 420, side: 'left' as const };
 
@@ -424,6 +425,9 @@ function StackPanelContent() {
              </button>
              <button onClick={() => isNative() ? openProjectViaDialog() : projectFileInputRef.current?.click()} className="p-1.5 hover:bg-ui-surface rounded text-ui-text-muted hover:text-ui-text transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent" title="Open Project (⌘O)">
                <FolderOpen className="w-4 h-4" />
+             </button>
+             <button onClick={showLibrary} className="p-1.5 hover:bg-ui-surface rounded text-ui-text-muted hover:text-ui-text transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent" title="Library (⇧⌘L)" aria-label="Library">
+               <Library className="w-4 h-4" />
              </button>
              <input
                ref={projectFileInputRef}
