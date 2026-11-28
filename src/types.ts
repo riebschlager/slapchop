@@ -882,3 +882,54 @@ export const DEFAULT_LANDSCAPE: LandscapeConfig = {
   skyRingGap: 10,
   skyBackgroundColor: '#090d18'
 };
+
+// ------------------------------------------------------------ Image library
+//
+// The image library is platform state, not document state: virtual folders and
+// their cached bytes live in IndexedDB per device and origin, outside the
+// Zustand document, undo history, and `.slapchop` files. Modes receive a
+// folder only as plain `File[]` through their existing import actions.
+
+export type LibraryImageMimeType = 'image/gif' | 'image/png' | 'image/jpeg' | 'image/webp';
+
+export interface StoredAssetMeta {
+  mimeType: LibraryImageMimeType;
+  byteSize: number;
+  width?: number;
+  height?: number;
+  animated: boolean;
+  /** Epoch milliseconds of the first time these bytes entered the repository. */
+  importedAt: number;
+}
+
+// Provider block ids are kept as strings so later providers (for example
+// GIPHY's alphanumeric ids) fit the same dedupe key.
+export interface VirtualFolderItemProvenance {
+  provider: 'arena';
+  blockId: string;
+  channelSlug: string;
+  title: string;
+  /** Attribution URL (the block's original source); null when the provider has none. */
+  sourceUrl: string | null;
+}
+
+export interface VirtualFolderItem {
+  id: string;
+  /** SHA-256 hex of the cached bytes in the asset repository. */
+  contentHash: string;
+  name: string;
+  mimeType: LibraryImageMimeType;
+  width?: number;
+  height?: number;
+  animated: boolean;
+  provenance?: VirtualFolderItemProvenance;
+}
+
+export interface VirtualFolder {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  /** Folder order; `folderToFiles` preserves it. */
+  items: VirtualFolderItem[];
+}
