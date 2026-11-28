@@ -7,6 +7,7 @@ import { redo, undo, useStore } from '../../store';
 import { cn } from '../../lib/utils';
 import { openProject, saveProject } from '../../lib/project';
 import { isNative, openProjectViaDialog, pickGifFiles, pickGifFolder, pickImageFolder } from '../../lib/native';
+import LibraryFolderButton from '../controls/LibraryFolderButton';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import ModePicker, { ModeOption } from '../controls/ModePicker';
@@ -616,18 +617,24 @@ function StackPanelContent() {
                   </button>
                 )}
               </>}>
-              <button
-                type="button"
-                onClick={() => void handleChoosePolygonTextureFolder()}
-                className="flex items-center justify-center gap-2 w-full py-1.5 bg-ui-surface hover:bg-ui-surface-raised rounded-md transition-colors text-xs text-ui-text border border-ui-border focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
-                title={polygonTextureFolder ? `Replace ${polygonTextureFolder.name}` : 'Choose a folder; each new shape gets a random texture from it'}
+              <LibraryFolderButton
+                destination="polygonTextureFolder"
+                label="Load texture folder from library"
+                onReplace={(files, name) => onLoadPolygonTextureFolder(files, name)}
               >
-                <FolderInput className="w-3.5 h-3.5 shrink-0 text-ui-text-muted" />
-                <span className="truncate">{polygonTextureFolder ? polygonTextureFolder.name : 'Choose Texture Folder'}</span>
-                {polygonTextureFolder && (
-                  <span className="shrink-0 text-[10px] text-ui-text-subtle">{polygonTextureFolder.assets.length}</span>
-                )}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => void handleChoosePolygonTextureFolder()}
+                  className="flex items-center justify-center gap-2 w-full py-1.5 bg-ui-surface hover:bg-ui-surface-raised rounded-md transition-colors text-xs text-ui-text border border-ui-border focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
+                  title={polygonTextureFolder ? `Replace ${polygonTextureFolder.name}` : 'Choose a folder; each new shape gets a random texture from it'}
+                >
+                  <FolderInput className="w-3.5 h-3.5 shrink-0 text-ui-text-muted" />
+                  <span className="truncate">{polygonTextureFolder ? polygonTextureFolder.name : 'Choose Texture Folder'}</span>
+                  {polygonTextureFolder && (
+                    <span className="shrink-0 text-[10px] text-ui-text-subtle">{polygonTextureFolder.assets.length}</span>
+                  )}
+                </button>
+              </LibraryFolderButton>
               <input ref={polygonTextureFolderInputRef} type="file" multiple accept="image/*" className="hidden" onChange={handlePolygonTextureFolderChange} />
               {polygonTextureFolder && (
                 <p className="text-[10px] leading-snug text-ui-text-subtle">New shapes get a random texture from this folder.</p>
@@ -772,22 +779,28 @@ function StackPanelContent() {
       {appMode === 'flythrough' && (
         <>
           <ControlSection sectionKey="stack-Sources" title="Sources" className="shrink-0 max-h-[55vh] overflow-y-auto">
-            <button
-              type="button"
-              onClick={() => void handleChooseFlythroughFolder()}
-              className={SOURCE_CARD}
+            <LibraryFolderButton
+              destination="flythrough"
+              label="Load GIF folder from library"
+              onReplace={files => onReplaceFlythroughAssets(files)}
             >
-              <div className={SOURCE_CARD_RAIL} />
-              <div className="flex items-center gap-2.5">
-                <div className={SOURCE_CARD_ICON}>
-                  <FolderInput className="w-4 h-4" />
+              <button
+                type="button"
+                onClick={() => void handleChooseFlythroughFolder()}
+                className={SOURCE_CARD}
+              >
+                <div className={SOURCE_CARD_RAIL} />
+                <div className="flex items-center gap-2.5">
+                  <div className={SOURCE_CARD_ICON}>
+                    <FolderInput className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className={SOURCE_CARD_TITLE}>Choose GIF folder</div>
+                    <div className={SOURCE_CARD_HINT}>Replaces the current flight library</div>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <div className={SOURCE_CARD_TITLE}>Choose GIF folder</div>
-                  <div className={SOURCE_CARD_HINT}>Replaces the current flight library</div>
-                </div>
-              </div>
-            </button>
+              </button>
+            </LibraryFolderButton>
             <input ref={flythroughFolderInputRef} type="file" multiple accept="image/gif,.gif" className="hidden" onChange={handleFlythroughFolderChange} />
             <button
               type="button"
@@ -839,22 +852,32 @@ function StackPanelContent() {
       {(appMode === 'tunnel' || appMode === 'rings') && (
         <>
           <ControlSection sectionKey="stack-Sources" title="Sources" className="shrink-0 max-h-[55vh] overflow-y-auto">
-            <button
-              type="button"
-              onClick={() => void handleChooseTunnelFolder()}
-              className={SOURCE_CARD}
+            {/* Keyed by mode: Tunnel and Rings share this block, and a load
+                still pending when the mode switches must not land in the other. */}
+            <LibraryFolderButton
+              key={appMode}
+              destination={appMode === 'rings' ? 'rings' : 'tunnel'}
+              label="Load folder from library"
+              onAdd={files => onAddTunnelAssets(files)}
+              onReplace={files => onReplaceTunnelAssets(files)}
             >
-              <div className={SOURCE_CARD_RAIL} />
-              <div className="flex items-center gap-2.5">
-                <div className={SOURCE_CARD_ICON}>
-                  <FolderInput className="size-4" />
+              <button
+                type="button"
+                onClick={() => void handleChooseTunnelFolder()}
+                className={SOURCE_CARD}
+              >
+                <div className={SOURCE_CARD_RAIL} />
+                <div className="flex items-center gap-2.5">
+                  <div className={SOURCE_CARD_ICON}>
+                    <FolderInput className="size-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className={SOURCE_CARD_TITLE}>{appMode === 'rings' ? 'Choose GIF ring folder' : 'Choose wallpaper folder'}</div>
+                    <div className={SOURCE_CARD_HINT}>GIF, PNG, JPEG, or WebP · replaces library</div>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <div className={SOURCE_CARD_TITLE}>{appMode === 'rings' ? 'Choose GIF ring folder' : 'Choose wallpaper folder'}</div>
-                  <div className={SOURCE_CARD_HINT}>GIF, PNG, JPEG, or WebP · replaces library</div>
-                </div>
-              </div>
-            </button>
+              </button>
+            </LibraryFolderButton>
             <input ref={tunnelFolderInputRef} type="file" multiple accept="image/gif,image/png,image/jpeg,image/webp,.gif,.png,.jpg,.jpeg,.webp" className="hidden" onChange={handleTunnelFolderChange} />
             <button type="button" onClick={() => tunnelFilesInputRef.current?.click()} className={SOURCE_CARD_ALT}>
               Add individual images
@@ -892,22 +915,29 @@ function StackPanelContent() {
       {appMode === 'gif-voronoi' && (
         <>
           <ControlSection sectionKey="stack-Sources" title="Sources" className="shrink-0 max-h-[55vh] overflow-y-auto">
-            <button
-              type="button"
-              onClick={() => void handleChooseGifVoronoiFolder()}
-              className={SOURCE_CARD}
+            <LibraryFolderButton
+              destination="gifVoronoi"
+              label="Load GIF folder from library"
+              onAdd={files => onAddGifVoronoiAssets(files)}
+              onReplace={files => onReplaceGifVoronoiAssets(files)}
             >
-              <div className={SOURCE_CARD_RAIL} />
-              <div className="flex items-center gap-2.5">
-                <div className={SOURCE_CARD_ICON}>
-                  <FolderInput className="size-4" />
+              <button
+                type="button"
+                onClick={() => void handleChooseGifVoronoiFolder()}
+                className={SOURCE_CARD}
+              >
+                <div className={SOURCE_CARD_RAIL} />
+                <div className="flex items-center gap-2.5">
+                  <div className={SOURCE_CARD_ICON}>
+                    <FolderInput className="size-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className={SOURCE_CARD_TITLE}>Choose GIF folder</div>
+                    <div className={SOURCE_CARD_HINT}>Build a new deterministic cell library</div>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <div className={SOURCE_CARD_TITLE}>Choose GIF folder</div>
-                  <div className={SOURCE_CARD_HINT}>Build a new deterministic cell library</div>
-                </div>
-              </div>
-            </button>
+              </button>
+            </LibraryFolderButton>
             <input ref={gifVoronoiFolderInputRef} type="file" multiple accept="image/gif,.gif" className="hidden" onChange={handleGifVoronoiFolderChange} />
             <button type="button" onClick={() => void handleChooseGifVoronoiFiles()} className={SOURCE_CARD_ALT}>
               Add individual GIFs
@@ -943,27 +973,41 @@ function StackPanelContent() {
       {appMode === 'landscape' && (
         <>
           <ControlSection sectionKey="stack-Sources" title="Sources" className="shrink-0 max-h-[55vh] overflow-y-auto">
-            <button type="button" onClick={() => void handleChooseLandscapeTerrainFolder()} className={SOURCE_CARD}>
-              <div className={SOURCE_CARD_RAIL} />
-              <div className="flex items-center gap-2.5">
-                <div className={SOURCE_CARD_ICON}><Mountain className="size-4" /></div>
-                <div className="min-w-0 flex-1">
-                  <div className={SOURCE_CARD_TITLE}>Choose terrain GIF folder</div>
-                  <div className={SOURCE_CARD_HINT}>{landscapeTerrainAssets.length > 0 ? `${landscapeTerrainAssets.length} sources loaded · replace atlas` : 'Tile the displaced ground mesh'}</div>
+            <LibraryFolderButton
+              destination="landscapeTerrain"
+              label="Load terrain folder from library"
+              onReplace={files => onReplaceLandscapeTerrainAssets(files)}
+            >
+              <button type="button" onClick={() => void handleChooseLandscapeTerrainFolder()} className={SOURCE_CARD}>
+                <div className={SOURCE_CARD_RAIL} />
+                <div className="flex items-center gap-2.5">
+                  <div className={SOURCE_CARD_ICON}><Mountain className="size-4" /></div>
+                  <div className="min-w-0 flex-1">
+                    <div className={SOURCE_CARD_TITLE}>Choose terrain GIF folder</div>
+                    <div className={SOURCE_CARD_HINT}>{landscapeTerrainAssets.length > 0 ? `${landscapeTerrainAssets.length} sources loaded · replace atlas` : 'Tile the displaced ground mesh'}</div>
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
+            </LibraryFolderButton>
             <input ref={landscapeTerrainFolderInputRef} type="file" multiple accept="image/gif,.gif" className="hidden" onChange={handleLandscapeTerrainFolderChange} />
-            <button type="button" onClick={() => void handleChooseLandscapeSkyFolder()} className={cn(SOURCE_CARD, "py-2.5")}>
-              <div className={SOURCE_CARD_RAIL} />
-              <div className="flex items-center gap-2.5">
-                <div className={SOURCE_CARD_ICON}><Sun className="size-4" /></div>
-                <div>
-                  <div className={SOURCE_CARD_TITLE}>Add sky GIF folder</div>
-                  <div className={SOURCE_CARD_HINT}>One GIF per ring, tiled to fill</div>
+            {/* Adds a new sky folder here; replacing an existing one lives
+                with the selected sky folder in the Inspector. */}
+            <LibraryFolderButton
+              destination="landscapeSky"
+              label="Add sky folder from library"
+              onAdd={(files, name) => onAddLandscapeSkySource(files, name)}
+            >
+              <button type="button" onClick={() => void handleChooseLandscapeSkyFolder()} className={cn(SOURCE_CARD, "py-2.5")}>
+                <div className={SOURCE_CARD_RAIL} />
+                <div className="flex items-center gap-2.5">
+                  <div className={SOURCE_CARD_ICON}><Sun className="size-4" /></div>
+                  <div>
+                    <div className={SOURCE_CARD_TITLE}>Add sky GIF folder</div>
+                    <div className={SOURCE_CARD_HINT}>One GIF per ring, tiled to fill</div>
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
+            </LibraryFolderButton>
             <input ref={landscapeSkyFolderInputRef} type="file" multiple accept="image/gif,.gif" className="hidden" onChange={handleLandscapeSkyFolderChange} />
           </ControlSection>
 

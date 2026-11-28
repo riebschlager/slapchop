@@ -8,6 +8,7 @@ import MotionControl from '../../controls/MotionControl';
 import Slider from '../../controls/Slider';
 import Toggle from '../../controls/Toggle';
 import MasterFxPanel from '../MasterFxPanel';
+import LibraryFolderButton from '../../controls/LibraryFolderButton';
 
 function SectionTitle({ icon: Icon, children }: { icon: typeof Mountain; children: string }) {
   return (
@@ -26,6 +27,7 @@ export default function LandscapeInspector() {
   const selectedSkySourceId = useStore(state => state.selectedLandscapeSkySourceId);
   const update = useStore(state => state.updateLandscape);
   const updateSkySource = useStore(state => state.updateLandscapeSkySource);
+  const replaceSkySource = useStore(state => state.replaceLandscapeSkySource);
   const reseed = useStore(state => state.reseedLandscape);
   const selectedSkySource = skySources.find(source => source.id === selectedSkySourceId);
 
@@ -129,6 +131,13 @@ export default function LandscapeInspector() {
         <ControlSection sectionKey="Selected Sky Folder" title={<SectionTitle icon={Waves}>Selected Sky Folder</SectionTitle>}>
           <div className="text-[11px] font-semibold text-ui-text">{selectedSkySource.name}</div>
           <div className="text-[9px] uppercase tracking-wider text-ui-text-subtle">{selectedSkySource.assets.length} GIFs · one tiled GIF per assigned ring</div>
+          {/* Keyed by source so a pending load and its status stay with the folder it targets. */}
+          <LibraryFolderButton
+            key={selectedSkySource.id}
+            destination="landscapeSky"
+            label="Replace from library"
+            onReplace={(files, name) => replaceSkySource(selectedSkySource.id, files, name)}
+          />
           <TextureTilingControl value={selectedSkySource.textureTiling} onChange={textureTiling => updateSkySource(selectedSkySource.id, { textureTiling })} />
           <Slider label="Tile Size" display={`${selectedSkySource.textureScale.toFixed(2)}×`} value={selectedSkySource.textureScale} min={0.35} max={3} step={0.01} onChange={textureScale => updateSkySource(selectedSkySource.id, { textureScale })} />
           <div className="grid grid-cols-2 gap-3">
