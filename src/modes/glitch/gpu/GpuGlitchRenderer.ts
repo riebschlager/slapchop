@@ -1,115 +1,31 @@
-import { Container, Matrix, MeshSimple, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js';
+import { Container, Matrix, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js';
 import type { CanvasSize } from '../../../lib/canvasSize';
 import { getGifFrameIndexAtTime } from '../../../lib/gifUtils';
 import type { GifData } from '../../../types';
-import { blockRecoveryThreshold } from '../blocks';
+import { packBlockStates, planGlitchBlocks } from '../blockPlan';
 import {
   blockSizePx,
   displacementStrength,
   feedbackRegion,
   LayerBounds,
   layerBounds,
-  motionCellAt,
   PixelRect
 } from '../layout';
 import type { GlitchAsset, GlitchConfig, GlitchLayerSpec } from '../model';
 import { getGifMotionField, NO_MOTION, prewarmGlitchMotion } from '../motionField';
+import { GlitchComposite } from './compositePass';
 import { DatamoshStep } from './datamoshStep';
 import type { GlitchMotionTextures } from './MotionTextures';
+import { createDataTexture } from './regionPass';
 import {
   getFrameIndex,
   GlitchTimeline,
   glitchProgress,
   layerLocalTime,
+  SIM_FPS,
   TimelineHooks,
   TimelineLayer
 } from '../timeline';
-
-/**
- * Textured axis-aligned quads in one mesh, for block copies between render
- * textures. Unused capacity collapses to zero-area quads, so the buffers
- * only grow.
- */
-class QuadBatch {
-  readonly mesh: MeshSimple;
-  private capacity = 0;
-  private count = 0;
-  private positions = new Float32Array(0);
-  private uvs = new Float32Array(0);
-
-  constructor(texture: Texture) {
-    this.mesh = new MeshSimple({
-      texture,
-      vertices: new Float32Array(8),
-      uvs: new Float32Array(8),
-      indices: new Uint32Array([0, 1, 2, 0, 2, 3])
-    });
-    // Large meshes otherwise draw through Pixi's single shared mesh shader,
-    // whose bind group dies with the last render texture it sampled and then
-    // breaks every later mesh draw. The batcher binds textures per batch.
-    this.mesh.geometry.batchMode = 'batch';
-    this.reserve(1);
-  }
-
-  /** Start a batch sampling `texture`, whose pixel size maps UVs. */
-  begin(texture: Texture, quads: number): void {
-    if (this.mesh.texture !== texture) this.mesh.texture = texture;
-    this.reserve(quads);
-    this.count = 0;
-  }
-
-  /** Copy a `w`×`h` texel rect at (sx, sy) in the texture to (x, y). */
-  push(x: number, y: number, w: number, h: number, sx: number, sy: number): void {
-    const tw = this.mesh.texture.width;
-    const th = this.mesh.texture.height;
-    const i = this.count * 8;
-    const p = this.positions;
-    const t = this.uvs;
-    p[i] = x; p[i + 1] = y;
-    p[i + 2] = x + w; p[i + 3] = y;
-    p[i + 4] = x + w; p[i + 5] = y + h;
-    p[i + 6] = x; p[i + 7] = y + h;
-    const u0 = sx / tw;
-    const v0 = sy / th;
-    const u1 = (sx + w) / tw;
-    const v1 = (sy + h) / th;
-    t[i] = u0; t[i + 1] = v0;
-    t[i + 2] = u1; t[i + 3] = v0;
-    t[i + 4] = u1; t[i + 5] = v1;
-    t[i + 6] = u0; t[i + 7] = v1;
-    this.count++;
-  }
-
-  end(): void {
-    this.positions.fill(0, this.count * 8);
-    this.uvs.fill(0, this.count * 8);
-    this.mesh.geometry.getBuffer('aPosition').update();
-    this.mesh.geometry.getBuffer('aUV').update();
-  }
-
-  destroy(): void {
-    const geometry = this.mesh.geometry;
-    this.mesh.destroy();
-    geometry.destroy();
-  }
-
-  private reserve(quads: number): void {
-    if (quads <= this.capacity) return;
-    const capacity = Math.max(quads, Math.ceil(this.capacity * 1.5));
-    this.positions = new Float32Array(capacity * 8);
-    this.uvs = new Float32Array(capacity * 8);
-    const indices = new Uint32Array(capacity * 6);
-    for (let q = 0; q < capacity; q++) {
-      const v = q * 4;
-      indices.set([v, v + 1, v + 2, v, v + 2, v + 3], q * 6);
-    }
-    const geometry = this.mesh.geometry;
-    geometry.positions = this.positions;
-    geometry.uvs = this.uvs;
-    geometry.indices = indices;
-    this.capacity = capacity;
-  }
-}
 
 /** GPU state of a glitching layer whose bounds fall inside the output. */
 interface LayerSurfaces {
@@ -121,9 +37,15 @@ interface LayerSurfaces {
   back: RenderTexture;
   /** The incoming GIF frame over the layer's bounds, refreshed whenever the scene is laid out. */
   clean: RenderTexture;
+  /** The block composite over the bounds, refreshed with `clean`; the scene shows it. */
+  composite: RenderTexture;
+  /** Packed block states (`packBlockStates`), one texel per block; recreated when the grid changes. */
+  state: Texture;
+  stateData: Uint8Array;
+  stateCols: number;
+  stateRows: number;
   node: Container;
-  glitched: QuadBatch;
-  recovered: QuadBatch;
+  sprite: Sprite;
 }
 
 interface GpuLayerResource {
@@ -163,6 +85,7 @@ export class GpuGlitchRenderer {
   private readonly passRoot = new Container();
   private readonly frameSprite = new Sprite();
   private readonly datamosh = new DatamoshStep();
+  private readonly composite = new GlitchComposite();
   private readonly passTransform = new Matrix();
 
   private width = 0;
@@ -217,6 +140,7 @@ export class GpuGlitchRenderer {
     this.baked?.destroy(true);
     this.baked = null;
     this.datamosh.destroy();
+    this.composite.destroy();
     this.frameSprite.destroy();
     this.passRoot.destroy();
     this.container.destroy({ children: true });
@@ -247,14 +171,17 @@ export class GpuGlitchRenderer {
     const front = createTarget(region.width, region.height);
     const back = createTarget(region.width, region.height);
     const clean = createTarget(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
-    const glitched = new QuadBatch(front);
-    const recovered = new QuadBatch(clean);
-    // Its own render group, so feedback textures only ever batch with each
-    // other. Pixi caches a bind group per batched texture set and tears each
-    // one down when a member texture is destroyed; batching feedback with the
-    // ever-changing GIF frames made releasing a layer cost tens of ms.
+    const composite = createTarget(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
+    const stateData = new Uint8Array(4);
+    const state = createDataTexture(stateData, 1, 1);
+    const sprite = new Sprite(composite);
+    sprite.position.set(bounds.x0, bounds.y0);
+    // Its own render group, so the composite never batches with GIF frames.
+    // Pixi caches a bind group per batched texture set and tears each one
+    // down when a member texture is destroyed; batching layer textures with
+    // the ever-changing GIF frames made releasing a layer cost tens of ms.
     const node = new Container({ isRenderGroup: true });
-    node.addChild(glitched.mesh, recovered.mesh);
+    node.addChild(sprite);
 
     // The new layer is not in the timeline yet, so the scene laid out at
     // stepTime is exactly what it lands on. GPU to GPU, region only.
@@ -262,18 +189,18 @@ export class GpuGlitchRenderer {
     this.passTransform.identity().translate(-region.x, -region.y);
     this.renderer.render({ container: this.scene, target: front, clear: true, transform: this.passTransform });
 
-    return { bounds, region, front, back, clean, node, glitched, recovered };
+    return { bounds, region, front, back, clean, composite, state, stateData, stateCols: 1, stateRows: 1, node, sprite };
   }
 
   private releaseSurfaces(s: LayerSurfaces | null): void {
     if (!s) return;
     s.node.removeFromParent();
-    s.glitched.destroy();
-    s.recovered.destroy();
-    s.node.destroy();
+    s.node.destroy({ children: true });
     s.front.destroy(true);
     s.back.destroy(true);
     s.clean.destroy(true);
+    s.composite.destroy(true);
+    s.state.destroy(true);
   }
 
   private destroySettledSprites(keep: Set<GpuLayer>): void {
@@ -407,41 +334,45 @@ export class GpuGlitchRenderer {
   }
 
   /**
-   * Block composite of a glitching layer: recovered blocks show the clean
-   * incoming frame, the rest show feedback. Recovery uses the CPU renderer's
-   * thresholds; per-block corruption artifacts arrive with the GPU composite
-   * shader (plan phase 5).
+   * Block composite of a glitching layer: the shared block plan, packed into
+   * the layer's state texture, drives the composite shader over its bounds.
    */
   private layoutGlitching(layer: GpuLayer, s: LayerSurfaces, simT: number): void {
     const spec = layer.spec;
     const b = s.bounds;
     this.renderFrameInto(s.clean, spec, simT, b.x0, b.y0, true);
 
-    const progress = glitchProgress(spec, simT, this.config);
     const blockPx = blockSizePx(this.config, this.width, this.design);
-    const cols = Math.max(1, Math.ceil((b.x1 - b.x0) / blockPx));
-    const rows = Math.max(1, Math.ceil((b.y1 - b.y0) / blockPx));
-    const mf = getGifMotionField(spec.asset.gifData) ?? NO_MOTION;
-    const mfOffset = getFrameIndex(spec.asset.gifData, layerLocalTime(spec, simT, this.config)) * mf.cols * mf.rows;
-
-    s.glitched.begin(s.front, cols * rows);
-    s.recovered.begin(s.clean, cols * rows);
-    for (let br = 0; br < rows; br++) {
-      const py = b.y0 + br * blockPx;
-      const bh = Math.min(blockPx, b.y1 - py);
-      for (let bc = 0; bc < cols; bc++) {
-        const px = b.x0 + bc * blockPx;
-        const bw = Math.min(blockPx, b.x1 - px);
-        const cell = motionCellAt(b, mf.cols, mf.rows, px + bw / 2, py + bh / 2);
-        // Blocks centred outside the rotated GIF only carry its edge; keep them clean.
-        const mag = cell < 0 ? 0 : mf.magnitudes[mfOffset + cell] ?? 0;
-        const recovered = cell < 0
-          || progress >= blockRecoveryThreshold(this.config.recoveryPattern, bc, br, cols, rows, spec.seed, mag);
-        if (recovered) s.recovered.push(px, py, bw, bh, px - b.x0, py - b.y0);
-        else s.glitched.push(px, py, bw, bh, px - s.region.x, py - s.region.y);
-      }
+    // Pending analysis reads as no motion; the field is picked up as soon as it lands.
+    const plan = planGlitchBlocks({
+      bounds: b,
+      blockPx,
+      width: this.width,
+      config: this.config,
+      seed: spec.seed,
+      progress: glitchProgress(spec, simT, this.config),
+      tick: Math.floor(simT * SIM_FPS),
+      field: getGifMotionField(spec.asset.gifData) ?? NO_MOTION,
+      frameIdx: getFrameIndex(spec.asset.gifData, layerLocalTime(spec, simT, this.config))
+    });
+    if (plan.cols !== s.stateCols || plan.rows !== s.stateRows) {
+      // Safe to destroy: the composite pass binds the state texture only while it runs.
+      s.state.destroy(true);
+      s.stateData = new Uint8Array(plan.cols * plan.rows * 4);
+      s.state = createDataTexture(s.stateData, plan.cols, plan.rows);
+      s.stateCols = plan.cols;
+      s.stateRows = plan.rows;
     }
-    s.glitched.end();
-    s.recovered.end();
+    packBlockStates(plan, s.stateData);
+    s.state.source.update();
+
+    this.composite.run(this.renderer, s.composite, {
+      bounds: b,
+      region: s.region,
+      blockPx,
+      state: s.state,
+      feedback: s.front,
+      clean: s.clean
+    });
   }
 }

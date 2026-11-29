@@ -1,22 +1,8 @@
-import { BufferImageSource, Texture } from 'pixi.js';
+import type { Texture } from 'pixi.js';
 import type { GifData } from '../../../types';
 import { NO_MOTION, type GifMotionField } from '../motionField';
 import { packMotionFrame } from '../motionPacking';
-
-function createMotionTexture(data: Uint8Array, cols: number, rows: number): Texture {
-  return new Texture({
-    source: new BufferImageSource({
-      resource: data,
-      width: cols,
-      height: rows,
-      format: 'rgba8unorm',
-      // The bytes are packed integers, not colour: premultiplying would corrupt them.
-      alphaMode: 'no-premultiply-alpha',
-      scaleMode: 'nearest',
-      autoGarbageCollect: false
-    })
-  });
-}
+import { createDataTexture } from './regionPass';
 
 /**
  * Packed motion-vector data textures per (GIF, frame), created lazily on first
@@ -29,7 +15,7 @@ export class GlitchMotionTextures {
 
   /** One cell of zero motion, for GIFs whose analysis is pending. */
   get zero(): Texture {
-    this.zeroTexture ??= createMotionTexture(packMotionFrame(NO_MOTION, 0), NO_MOTION.cols, NO_MOTION.rows);
+    this.zeroTexture ??= createDataTexture(packMotionFrame(NO_MOTION, 0), NO_MOTION.cols, NO_MOTION.rows);
     return this.zeroTexture;
   }
 
@@ -46,7 +32,7 @@ export class GlitchMotionTextures {
     }
     let texture = entry.frames[frameIdx];
     if (!texture) {
-      texture = createMotionTexture(packMotionFrame(field, frameIdx), field.cols, field.rows);
+      texture = createDataTexture(packMotionFrame(field, frameIdx), field.cols, field.rows);
       entry.frames[frameIdx] = texture;
     }
     return texture;

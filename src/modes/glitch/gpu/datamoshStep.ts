@@ -1,7 +1,8 @@
-import { Container, GlProgram, GpuProgram, Mesh, MeshGeometry, Shader, Texture, UniformGroup, type Renderer, type RenderTexture } from 'pixi.js';
+import { Texture, UniformGroup, type Renderer, type RenderTexture } from 'pixi.js';
 import type { LayerBounds, PixelRect } from '../layout';
 import { MAX_MOTION_FRACTION } from '../layout';
 import { MOTION_ZERO } from '../motionPacking';
+import { REGION_PASS_GLSL_HELPERS, REGION_PASS_WGSL, RegionPass } from './regionPass';
 
 /**
  * The datamosh P-frame step, in a layer's feedback-region pixel space:
@@ -22,14 +23,7 @@ import { MOTION_ZERO } from '../motionPacking';
 
 const MOTION_DECODE = `${MOTION_ZERO.toFixed(1)}`;
 
-const wgslSource = /* wgsl */ `
-struct GlobalUniforms {
-  uProjectionMatrix: mat3x3<f32>,
-  uWorldTransformMatrix: mat3x3<f32>,
-  uWorldColorAlpha: vec4<f32>,
-  uResolution: vec2<f32>,
-};
-
+const wgslSource = /* wgsl */ `${REGION_PASS_WGSL}
 struct DatamoshUniforms {
   uRegion: vec4<f32>,
   uLayer: vec4<f32>,
@@ -37,23 +31,11 @@ struct DatamoshUniforms {
   uGrid: vec4<f32>,
 };
 
-@group(0) @binding(0) var<uniform> globalUniforms: GlobalUniforms;
 @group(1) @binding(0) var<uniform> datamoshUniforms: DatamoshUniforms;
 @group(1) @binding(1) var uMotion: texture_2d<f32>;
 @group(2) @binding(0) var uFeedback: texture_2d<f32>;
 @group(3) @binding(0) var uCur: texture_2d<f32>;
 @group(3) @binding(1) var uPrev: texture_2d<f32>;
-
-struct VSOutput {
-  @builtin(position) position: vec4<f32>,
-  @location(0) vPos: vec2<f32>,
-};
-
-@vertex
-fn mainVertex(@location(0) aPosition: vec2<f32>, @location(1) aUV: vec2<f32>) -> VSOutput {
-  let clip = globalUniforms.uProjectionMatrix * globalUniforms.uWorldTransformMatrix * vec3<f32>(aPosition, 1.0);
-  return VSOutput(vec4<f32>(clip.xy, 0.0, 1.0), aUV);
-}
 
 // Output pixel -> the layer's GIF UV; outside [0, 1) is off the GIF.
 fn layerUv(p: vec2<f32>) -> vec2<f32> {
@@ -89,28 +71,6 @@ fn motionAt(uv: vec2<f32>) -> vec2<f32> {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// Bilinear read at texel-space position q (texel centres at .5), clamped to the edge.
-fn bilinearClamp(tex: texture_2d<f32>, q: vec2<f32>) -> vec4<f32> {
-  let size = vec2<i32>(textureDimensions(tex));
-  let g = q - 0.5;
-  let i = floor(g);
-  let f = g - i;
-  let i0 = clamp(vec2<i32>(i), vec2<i32>(0), size - 1);
-  let i1 = clamp(vec2<i32>(i) + 1, vec2<i32>(0), size - 1);
-  let a = textureLoad(tex, vec2<i32>(i0.x, i0.y), 0);
-  let b = textureLoad(tex, vec2<i32>(i1.x, i0.y), 0);
-  let c = textureLoad(tex, vec2<i32>(i0.x, i1.y), 0);
-  let d = textureLoad(tex, vec2<i32>(i1.x, i1.y), 0);
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-
-fn texelOrClear(tex: texture_2d<f32>, p: vec2<i32>, size: vec2<i32>) -> vec4<f32> {
-  if (p.x < 0 || p.y < 0 || p.x >= size.x || p.y >= size.y) {
-    return vec4<f32>(0.0);
-  }
-  return textureLoad(tex, p, 0);
-}
-
 // Bilinear read at a UV, transparent outside the texture.
 fn bilinearClear(tex: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
   let size = vec2<i32>(textureDimensions(tex));
@@ -118,10 +78,10 @@ fn bilinearClear(tex: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
   let i = floor(g);
   let f = g - i;
   let i0 = vec2<i32>(i);
-  let a = texelOrClear(tex, i0, size);
-  let b = texelOrClear(tex, i0 + vec2<i32>(1, 0), size);
-  let c = texelOrClear(tex, i0 + vec2<i32>(0, 1), size);
-  let d = texelOrClear(tex, i0 + vec2<i32>(1, 1), size);
+  let a = texelOrClear(tex, i0);
+  let b = texelOrClear(tex, i0 + vec2<i32>(1, 0));
+  let c = texelOrClear(tex, i0 + vec2<i32>(0, 1));
+  let d = texelOrClear(tex, i0 + vec2<i32>(1, 1));
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
@@ -140,25 +100,7 @@ fn mainFragment(@location(0) vPos: vec2<f32>) -> @location(0) vec4<f32> {
     color = color + u.uRot.w * residual;
   }
   color = clamp(color, vec4<f32>(0.0), vec4<f32>(1.0));
-  color = vec4<f32>(min(color.rgb, vec3<f32>(color.a)), color.a);
-  return floor(color * 255.0 + 0.5) / 255.0;
-}
-`;
-
-const glslVertex = /* glsl */ `#version 300 es
-precision highp float;
-
-in vec2 aPosition;
-in vec2 aUV;
-out vec2 vPos;
-
-uniform mat3 uProjectionMatrix;
-uniform mat3 uWorldTransformMatrix;
-
-void main(void) {
-  vec3 clip = uProjectionMatrix * uWorldTransformMatrix * vec3(aPosition, 1.0);
-  gl_Position = vec4(clip.xy, 0.0, 1.0);
-  vPos = aUV;
+  return quantize8(vec4<f32>(min(color.rgb, vec3<f32>(color.a)), color.a));
 }
 `;
 
@@ -177,7 +119,7 @@ uniform sampler2D uMotion;
 uniform sampler2D uFeedback;
 uniform sampler2D uCur;
 uniform sampler2D uPrev;
-
+${REGION_PASS_GLSL_HELPERS}
 vec2 layerUv(vec2 p) {
   vec2 d = p - uLayer.xy;
   return vec2(
@@ -206,35 +148,16 @@ vec2 motionAt(vec2 uv) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-vec4 bilinearClamp(sampler2D tex, vec2 q) {
-  ivec2 size = textureSize(tex, 0);
-  vec2 g = q - 0.5;
-  vec2 i = floor(g);
-  vec2 f = g - i;
-  ivec2 i0 = clamp(ivec2(i), ivec2(0), size - 1);
-  ivec2 i1 = clamp(ivec2(i) + 1, ivec2(0), size - 1);
-  vec4 a = texelFetch(tex, ivec2(i0.x, i0.y), 0);
-  vec4 b = texelFetch(tex, ivec2(i1.x, i0.y), 0);
-  vec4 c = texelFetch(tex, ivec2(i0.x, i1.y), 0);
-  vec4 d = texelFetch(tex, ivec2(i1.x, i1.y), 0);
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-
-vec4 texelOrClear(sampler2D tex, ivec2 p, ivec2 size) {
-  if (p.x < 0 || p.y < 0 || p.x >= size.x || p.y >= size.y) return vec4(0.0);
-  return texelFetch(tex, p, 0);
-}
-
 vec4 bilinearClear(sampler2D tex, vec2 uv) {
   ivec2 size = textureSize(tex, 0);
   vec2 g = uv * vec2(size) - 0.5;
   vec2 i = floor(g);
   vec2 f = g - i;
   ivec2 i0 = ivec2(i);
-  vec4 a = texelOrClear(tex, i0, size);
-  vec4 b = texelOrClear(tex, i0 + ivec2(1, 0), size);
-  vec4 c = texelOrClear(tex, i0 + ivec2(0, 1), size);
-  vec4 d = texelOrClear(tex, i0 + ivec2(1, 1), size);
+  vec4 a = texelOrClear(tex, i0);
+  vec4 b = texelOrClear(tex, i0 + ivec2(1, 0));
+  vec4 c = texelOrClear(tex, i0 + ivec2(0, 1));
+  vec4 d = texelOrClear(tex, i0 + ivec2(1, 1));
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
@@ -252,7 +175,7 @@ void main(void) {
   }
   color = clamp(color, 0.0, 1.0);
   color.rgb = min(color.rgb, vec3(color.a));
-  finalColor = floor(color * 255.0 + 0.5) / 255.0;
+  finalColor = quantize8(color);
 }
 `;
 
@@ -274,101 +197,37 @@ export interface DatamoshStepInput {
   residualGain: number;
 }
 
-/**
- * One reusable step pass: a region-sized quad through the datamosh shader.
- * Textures are bound only for the duration of `run`, so the shader's bind
- * groups never hold a feedback texture that is later destroyed (Pixi kills a
- * bind group whose member texture is destroyed, and the next bind then throws).
- */
+/** One reusable step pass, shared by every layer of a renderer. */
 export class DatamoshStep {
-  private readonly root = new Container();
-  private readonly mesh: Mesh<MeshGeometry, Shader>;
-  private readonly geometry: MeshGeometry;
-  private readonly shader: Shader;
-  private readonly uniforms: UniformGroup<{
-    uRegion: { value: Float32Array; type: 'vec4<f32>' };
-    uLayer: { value: Float32Array; type: 'vec4<f32>' };
-    uRot: { value: Float32Array; type: 'vec4<f32>' };
-    uGrid: { value: Float32Array; type: 'vec4<f32>' };
-  }>;
-  private quadW = -1;
-  private quadH = -1;
-
-  constructor() {
-    // Order must match the WGSL DatamoshUniforms struct.
-    this.uniforms = new UniformGroup({
-      uRegion: { value: new Float32Array(4), type: 'vec4<f32>' },
-      uLayer: { value: new Float32Array(4), type: 'vec4<f32>' },
-      uRot: { value: new Float32Array(4), type: 'vec4<f32>' },
-      uGrid: { value: new Float32Array(4), type: 'vec4<f32>' }
-    });
-    const empty = Texture.EMPTY.source;
-    this.shader = new Shader({
-      gpuProgram: GpuProgram.from({
-        name: 'glitch-datamosh-step',
-        vertex: { source: wgslSource, entryPoint: 'mainVertex' },
-        fragment: { source: wgslSource, entryPoint: 'mainFragment' }
-      }),
-      glProgram: GlProgram.from({ name: 'glitch-datamosh-step', vertex: glslVertex, fragment: glslFragment }),
-      resources: {
-        datamoshUniforms: this.uniforms,
-        uMotion: empty,
-        uFeedback: empty,
-        uCur: empty,
-        uPrev: empty
-      }
-    });
-    // Positions and UVs are both target pixels: the vertex shader projects
-    // the first and hands the second to the fragment as its pixel position.
-    this.geometry = new MeshGeometry({
-      positions: new Float32Array(8),
-      uvs: new Float32Array(8),
-      indices: new Uint32Array([0, 1, 2, 0, 2, 3])
-    });
-    this.mesh = new Mesh({ geometry: this.geometry, shader: this.shader });
-    this.root.addChild(this.mesh);
-  }
+  // Order must match the WGSL DatamoshUniforms struct.
+  private readonly uniforms = new UniformGroup({
+    uRegion: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uLayer: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uRot: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uGrid: { value: new Float32Array(4), type: 'vec4<f32>' }
+  });
+  private readonly pass = new RegionPass('glitch-datamosh-step', wgslSource, glslFragment, 'datamoshUniforms', this.uniforms,
+    ['uMotion', 'uFeedback', 'uCur', 'uPrev']);
 
   /** Clear `target` and write one step into it. */
   run(renderer: Renderer, target: RenderTexture, input: DatamoshStepInput): void {
     const { region: r, bounds: b } = input;
-    this.ensureQuad(r.width, r.height);
-
+    const gain = input.cur && input.prev ? input.residualGain : 0;
     const u = this.uniforms.uniforms;
     u.uRegion.set([r.x, r.y, r.width, r.height]);
     u.uLayer.set([b.cx, b.cy, b.w, b.h]);
-    const gain = input.cur && input.prev ? input.residualGain : 0;
     u.uRot.set([b.cos, b.sin, input.strength, gain]);
     u.uGrid.set([input.motionCols, input.motionRows, MAX_MOTION_FRACTION, 0]);
     this.uniforms.update();
-
-    const res = this.shader.resources;
-    res.uMotion = input.motion.source;
-    res.uFeedback = input.feedback.source;
-    res.uCur = (gain > 0 ? input.cur! : Texture.EMPTY).source;
-    res.uPrev = (gain > 0 ? input.prev! : Texture.EMPTY).source;
-
-    renderer.render({ container: this.root, target, clear: true });
-
-    const empty = Texture.EMPTY.source;
-    res.uMotion = empty;
-    res.uFeedback = empty;
-    res.uCur = empty;
-    res.uPrev = empty;
+    this.pass.run(renderer, target, r.width, r.height, {
+      uMotion: input.motion,
+      uFeedback: input.feedback,
+      uCur: gain > 0 ? input.cur! : Texture.EMPTY,
+      uPrev: gain > 0 ? input.prev! : Texture.EMPTY
+    });
   }
 
   destroy(): void {
-    this.root.destroy({ children: true });
-    this.geometry.destroy();
-    this.shader.destroy();
-  }
-
-  private ensureQuad(w: number, h: number): void {
-    if (w === this.quadW && h === this.quadH) return;
-    this.quadW = w;
-    this.quadH = h;
-    const quad = new Float32Array([0, 0, w, 0, w, h, 0, h]);
-    this.geometry.positions = quad;
-    this.geometry.uvs = quad.slice();
+    this.pass.destroy();
   }
 }

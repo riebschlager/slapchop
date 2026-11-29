@@ -200,8 +200,8 @@ ignores it. Notes and deviations:
 - **Look.** At residual 0, the frozen scene now smears smoothly rather than
   shifting in blocks. From about 0.5, the incoming GIF's moving edges and
   colour bloom inside the dragged image before blocks recover. At 1, edges
-  get noisy and over-bright, so the default is 0.6. The block composite
-  (recovery, no corruption artifacts yet) is unchanged.
+  get noisy and over-bright, so the default is 0.6. The block composite was
+  left as it was until phase 5.
 
 ### 5. Recovery and corruption on the GPU
 
@@ -216,6 +216,41 @@ ignores it. Notes and deviations:
   - pixelate: cell quantization.
 - The decisions are the CPU renderer's exact decisions, so the macroblock
   pattern matches between renderers.
+
+**Status: done, behind `?glitch=gpu`.** Notes and deviations:
+
+- **One shared plan.** `blockPlan.ts` (`planGlitchBlocks`) makes every
+  per-block decision: clean, plain feedback, or an artifact with a parameter
+  (the clamped source offset, cell count, or streak length). The CPU renderer
+  now draws from it too, so the two can't drift. Its exports are
+  bit-identical to phase 4 on both Pixi and Canvas 2D.
+- **State texture encoding.** The texel holds decisions, not their inputs:
+  (kind, streak rows above + 1, signed 16-bit param). The recovery threshold
+  and motion magnitude never reach the GPU, because the plan has already
+  compared them. Smear streaks are resolved on the CPU (`packBlockStates`).
+  The CPU draws streaks after every block and they span whole blocks, so each
+  block shows the nearest streak at or above it that reaches it, including
+  over recovered blocks, as on the CPU.
+- **Updated per rendered frame, not per step.** Like the CPU composite, the
+  plan uses progress and tick at the composite time, so it is recomputed and
+  re-uploaded in `layoutGlitching` (a few KB per layer per frame). The texture
+  is recreated when the block grid changes, for example on a live Block size
+  edit.
+- **Composite pass.** Each glitching layer renders into a bounds-sized
+  `composite` render texture through one shared shader (`gpu/compositePass.ts`).
+  The scene shows it as a plain sprite in the layer's own render group. The
+  phase 3 quad batches are gone. Like the step pass, it binds textures only
+  while it runs (`gpu/regionPass.ts`, now shared by both passes).
+- **Artifact looks.** Bleed is Canvas 2D's non-separable `color` blend in the
+  shader; its backdrop is the layer's feedback rather than the composited
+  canvas, which is the same wherever feedback is opaque. Pixelate samples
+  each cell's centre bilinearly, as the CPU's downscale does. Smear stretches
+  the streak block's top two rows. Block indices use integer arithmetic,
+  because float division can put a pixel in the wrong block on some GPUs.
+- **Parity check.** With the same artifacts on both renderers, the lit
+  bounding boxes of glitch-in frames differ from the CPU by at most 20 px
+  (247 px in phase 4). What remains is the warp moving content differently
+  from block shifts.
 
 ### 6. Codec look
 

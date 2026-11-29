@@ -1,15 +1,13 @@
 import type { CanvasSize } from '../../lib/canvasSize';
 import { getGifFrameAtTime } from '../../lib/gifUtils';
 import type { GlitchAsset, GlitchConfig, GlitchLayerSpec } from './model';
-import { blockRecoveryThreshold, RECOVERY_FRONTIER } from './blocks';
-import { CorruptionOp, pickBlockCorruption } from './corruption';
+import { BLOCK_BLEED, BLOCK_CLEAN, BLOCK_PIXELATE, BLOCK_SMEAR, BLOCK_STALE, planGlitchBlocks } from './blockPlan';
 import {
   blockShiftSource,
   blockSizePx,
   displacementStrength,
   LayerBounds,
-  layerBounds,
-  motionCellAt
+  layerBounds
 } from './layout';
 import { getGifMotionField, NO_MOTION, prewarmGlitchMotion } from './motionField';
 import {
@@ -202,50 +200,39 @@ export class CpuGlitchRenderer {
     this.drawLayerFrame(tempCtx, spec, simT);
 
     const blockPx = this.blockSizePx();
-    const cols = Math.max(1, Math.ceil(rw / blockPx));
-    const rows = Math.max(1, Math.ceil(rh / blockPx));
-
     // Pending analysis reads as no motion; the field is picked up as soon as it lands.
-    const mf = getGifMotionField(spec.asset.gifData) ?? NO_MOTION;
-    const mfOffset = getFrameIndex(spec.asset.gifData, layerLocalTime(spec, simT, this.config)) * mf.cols * mf.rows;
-    const tick = Math.floor(simT * SIM_FPS);
+    const plan = planGlitchBlocks({
+      bounds: b,
+      blockPx,
+      width: this.width,
+      config: this.config,
+      seed: spec.seed,
+      progress,
+      tick: Math.floor(simT * SIM_FPS),
+      field: getGifMotionField(spec.asset.gifData) ?? NO_MOTION,
+      frameIdx: getFrameIndex(spec.asset.gifData, layerLocalTime(spec, simT, this.config))
+    });
     // Flat [x, y, width, length] streak records, drawn after the block pass.
     const smears: number[] = [];
 
-    for (let br = 0; br < rows; br++) {
+    for (let br = 0; br < plan.rows; br++) {
       const py = b.y0 + br * blockPx;
       const bh = Math.min(blockPx, b.y1 - py);
 
-      for (let bc = 0; bc < cols; bc++) {
+      for (let bc = 0; bc < plan.cols; bc++) {
         const px = b.x0 + bc * blockPx;
         const bw = Math.min(blockPx, b.x1 - px);
-        const cell = motionCellAt(b, mf.cols, mf.rows, px + bw / 2, py + bh / 2);
+        const i = br * plan.cols + bc;
+        const kind = plan.kind[i];
+        const param = plan.param[i];
 
-        // Blocks centred outside the rotated GIF only carry its anti-aliased
-        // edge; show them clean so nothing pops in when the layer settles.
-        if (cell < 0) {
+        if (kind === BLOCK_CLEAN) {
           ctx.drawImage(this.layerTempCanvas, px, py, bw, bh, px, py, bw, bh);
-          continue;
-        }
-
-        const mag = mf.magnitudes[mfOffset + cell] ?? 0;
-        const threshold = blockRecoveryThreshold(this.config.recoveryPattern, bc, br, cols, rows, spec.seed, mag);
-
-        if (progress >= threshold) {
-          // Corrected macroblock: show true incoming GIF frame.
-          ctx.drawImage(this.layerTempCanvas, px, py, bw, bh, px, py, bw, bh);
-          continue;
-        }
-
-        // Glitched macroblock: show motion-displaced frozen feedback.
-        const op = pickBlockCorruption(bc, br, tick, spec.seed, this.config.corruption, mag, threshold - progress < RECOVERY_FRONTIER);
-        if (!op) {
+        } else if (kind === BLOCK_SMEAR) {
           ctx.drawImage(res.feedback, px, py, bw, bh, px, py, bw, bh);
-        } else if (op.kind === 'smear') {
-          ctx.drawImage(res.feedback, px, py, bw, bh, px, py, bw, bh);
-          smears.push(px, py, bw, Math.min(op.amount * blockPx, b.y1 - py));
+          smears.push(px, py, bw, param);
         } else {
-          this.drawCorruptBlock(ctx, op, res.feedback, b, px, py, bw, bh, blockPx);
+          this.drawGlitchedBlock(ctx, kind, param, res.feedback, px, py, bw, bh);
         }
       }
     }
@@ -258,35 +245,32 @@ export class CpuGlitchRenderer {
     }
   }
 
-  private drawCorruptBlock(
+  private drawGlitchedBlock(
     ctx: CanvasRenderingContext2D,
-    op: CorruptionOp,
+    kind: number,
+    param: number,
     feedback: HTMLCanvasElement,
-    b: LayerBounds,
     px: number,
     py: number,
     bw: number,
-    bh: number,
-    blockPx: number
+    bh: number
   ): void {
-    if (op.kind === 'stale') {
-      const sx = Math.max(b.x0, Math.min(b.x1 - bw, px + op.amount * blockPx));
-      ctx.drawImage(feedback, sx, py, bw, bh, px, py, bw, bh);
+    if (kind === BLOCK_STALE) {
+      ctx.drawImage(feedback, px + param, py, bw, bh, px, py, bw, bh);
       return;
     }
-    if (op.kind === 'bleed' && this.layerTempCanvas) {
+    if (kind === BLOCK_BLEED && this.layerTempCanvas) {
       ctx.drawImage(feedback, px, py, bw, bh, px, py, bw, bh);
-      const sx = Math.max(0, Math.min(this.width - bw, px + Math.round(op.amount * blockPx / 8)));
       ctx.save();
       ctx.globalCompositeOperation = 'color';
-      ctx.drawImage(this.layerTempCanvas, sx, py, bw, bh, px, py, bw, bh);
+      ctx.drawImage(this.layerTempCanvas, px + param, py, bw, bh, px, py, bw, bh);
       ctx.restore();
       return;
     }
-    if (op.kind === 'pixelate' && this.cellCanvas) {
+    if (kind === BLOCK_PIXELATE && this.cellCanvas) {
       const cellCtx = this.cellCanvas.getContext('2d');
       if (cellCtx) {
-        const n = op.amount;
+        const n = param;
         cellCtx.clearRect(0, 0, n, n);
         cellCtx.drawImage(feedback, px, py, bw, bh, 0, 0, n, n);
         const smoothing = ctx.imageSmoothingEnabled;

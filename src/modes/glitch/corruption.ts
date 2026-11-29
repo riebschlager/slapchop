@@ -24,6 +24,8 @@ export interface CorruptionOp {
 const KINDS: readonly CorruptionKind[] = ['stale', 'smear', 'bleed', 'pixelate'];
 /** Simulation ticks an artifact holds before re-rolling; offsets stagger blocks. */
 export const CORRUPTION_HOLD_TICKS = 4;
+/** Longest smear streak, in blocks. */
+export const MAX_SMEAR_BLOCKS = 5;
 
 /** Chance that a glitched block shows an artifact this hold period. */
 export function corruptionChance(corruption: number, motionMag: number, nearFrontier: boolean): number {
@@ -52,7 +54,7 @@ export function pickBlockCorruption(
   const a = h >>> 8;
   switch (kind) {
     case 'stale': return { kind, amount: (a & 1 ? 1 : -1) * (1 + ((a >>> 1) & 1)) };
-    case 'smear': return { kind, amount: 2 + (a % 4) };
+    case 'smear': return { kind, amount: 2 + (a % (MAX_SMEAR_BLOCKS - 1)) };
     case 'bleed': return { kind, amount: (a % 9) - 4 };
     case 'pixelate': return { kind, amount: 2 + (a % 3) };
   }
