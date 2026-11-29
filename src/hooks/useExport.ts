@@ -18,6 +18,7 @@ import { ExportSpeed, exportNativeVideo } from '../lib/ffmpegExport';
 import { getExportFailureMessage } from '../lib/exportErrors';
 import { beginExportProfile } from '../lib/exportProfiler';
 import { isNative, pickDirectoryPath, pickSavePath, saveBlob } from '../lib/native';
+import { prepareGlitchMotion } from '../modes/glitch/motionField';
 
 export type ExportType = 'mp4' | 'webm' | 'prores' | 'gif' | 'zip' | 'sequence';
 export type { ExportResolution } from '../lib/canvasSize';
@@ -127,6 +128,7 @@ export function useExport({ liveOutputStreaming = false }: UseExportOptions = {}
     const canvas = document.createElement('canvas');
     try {
       const state = { ...snapshotRenderState(), paintEpoch: useStore.getState().paintEpoch };
+      if (state.appMode === 'gif-glitch') await prepareGlitchMotion(state.glitchAssets);
       const { width, height } = getDesignSize(state);
       renderExportFrame(canvas, getPlaybackTime(), state, width, height);
       const blob = await (await fetch(canvas.toDataURL('image/png'))).blob();
@@ -275,6 +277,11 @@ export function useExport({ liveOutputStreaming = false }: UseExportOptions = {}
 
     setExportJob({ label: 'Preparing export…', percent: 0 });
     try {
+      // Glitch frames depend on GIF motion, so analysis must finish before frame 0.
+      if (doc.appMode === 'gif-glitch') {
+        setExportJob({ label: 'Analyzing GIF motion…', percent: 0 });
+        await prepareGlitchMotion(doc.glitchAssets);
+      }
       if (exportType === 'sequence') {
         const directory = await pickDirectoryPath();
         if (directory) {

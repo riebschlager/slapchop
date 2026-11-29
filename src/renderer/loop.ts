@@ -29,6 +29,32 @@ export function getActiveRendererName(): string {
   return activeGpu ? activeGpu.rendererType : 'canvas2d';
 }
 
+/**
+ * The live preview's backend as the UI should describe it: 'pending' until
+ * the GPU renderer resolves or Canvas 2D takes over, then 'webgpu', 'webgl',
+ * or 'canvas2d' (forced, failed to initialize, or fell back mid-session).
+ * Unlike getActiveRendererName, it doesn't read as Canvas 2D during startup.
+ */
+export type RendererStatus = 'pending' | 'webgpu' | 'webgl' | 'canvas2d';
+
+let rendererStatus: RendererStatus = 'pending';
+const rendererStatusListeners = new Set<() => void>();
+
+function setRendererStatus(next: RendererStatus): void {
+  if (next === rendererStatus) return;
+  rendererStatus = next;
+  for (const listener of rendererStatusListeners) listener();
+}
+
+export function getRendererStatus(): RendererStatus {
+  return rendererStatus;
+}
+
+export function subscribeToRendererStatus(listener: () => void): () => void {
+  rendererStatusListeners.add(listener);
+  return () => rendererStatusListeners.delete(listener);
+}
+
 // Exposed for headless smoke tests only.
 if (import.meta.env.DEV && typeof window !== 'undefined') {
   Object.assign(window as object, {
@@ -214,6 +240,7 @@ export function startRenderLoop(
           gpu = null;
           draw = (t, state) => renderFrame(canvas, t, state, undefined, undefined, true);
           consecutiveErrors = 0;
+          setRendererStatus('canvas2d');
         }
       }
 
@@ -265,6 +292,7 @@ export function startRenderLoop(
       return;
     }
     stopTicking = startTicking((t, state) => renderFrame(canvas, t, state, undefined, undefined, true));
+    setRendererStatus('canvas2d');
   };
 
   if (is2dRendererForced()) {
@@ -276,6 +304,7 @@ export function startRenderLoop(
         gpu = renderer;
         activeGpu = renderer;
         stopTicking = startTicking((t, state) => renderer.render(t, state));
+        setRendererStatus(renderer.rendererType === 'webgpu' ? 'webgpu' : 'webgl');
       },
       (err) => {
         console.warn('GPU renderer init failed, falling back to Canvas 2D:', err);
@@ -293,6 +322,7 @@ export function startRenderLoop(
       if (activeGpu === gpu) activeGpu = null;
       gpu = null;
     }
+    setRendererStatus('pending');
     if (!is2dRendererForced()) releaseRenderer(canvas);
   };
 }

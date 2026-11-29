@@ -2,6 +2,8 @@ import { PaintPreviewRenderer } from '../modes/paint/preview';
 import { PaintRenderer } from '../modes/paint/renderer';
 import type { PaintDocument, PaintStroke } from '../modes/paint/model';
 import { resolveGrid, GridAsset, GridConfig } from '../modes/grid/model';
+import { GlitchAsset, GlitchConfig } from '../modes/glitch/model';
+import { CpuGlitchRenderer } from '../modes/glitch/cpuRenderer';
 import { resolveRings, RingsAsset, RingsConfig } from '../modes/rings/model';
 import { mirroredTextureSource, rotateTextureUv } from '../lib/textureMapping';
 import { drawImageTriangle } from './texture2d';
@@ -62,6 +64,8 @@ export interface RenderState {
   flythrough: FlythroughConfig;
   gridAssets: GridAsset[];
   grid: GridConfig;
+  glitchAssets: GlitchAsset[];
+  glitch: GlitchConfig;
   ringsAssets: RingsAsset[];
   rings: RingsConfig;
   tunnelAssets: TunnelAsset[];
@@ -78,11 +82,19 @@ export interface RenderState {
 
 const paintPreviews = new WeakMap<HTMLCanvasElement, PaintPreviewRenderer>();
 const paintRenderers = new WeakMap<HTMLCanvasElement, PaintRenderer>();
+const glitchPreviews = new WeakMap<HTMLCanvasElement, CpuGlitchRenderer>();
+const glitchRenderers = new WeakMap<HTMLCanvasElement, CpuGlitchRenderer>();
 export function releasePaintRenderer(canvas: HTMLCanvasElement) {
   paintPreviews.get(canvas)?.destroy();
   paintPreviews.delete(canvas);
   paintRenderers.get(canvas)?.destroy();
   paintRenderers.delete(canvas);
+}
+export function releaseGlitchRenderer(canvas: HTMLCanvasElement) {
+  glitchPreviews.get(canvas)?.destroy();
+  glitchPreviews.delete(canvas);
+  glitchRenderers.get(canvas)?.destroy();
+  glitchRenderers.delete(canvas);
 }
 
 const BLEND_MAP: Record<string, GlobalCompositeOperation> = {
@@ -441,7 +453,7 @@ export function renderFrame(
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
-  ctx.fillStyle = state.appMode === 'gif-grid' ? state.grid.backgroundColor : state.appMode === 'rings' ? state.rings.backgroundColor : state.appMode === 'tunnel'
+  ctx.fillStyle = state.appMode === 'gif-grid' ? state.grid.backgroundColor : state.appMode === 'gif-glitch' ? state.glitch.backgroundColor : state.appMode === 'rings' ? state.rings.backgroundColor : state.appMode === 'tunnel'
     ? state.tunnel.voidColor
     : state.appMode === 'gif-voronoi'
       ? state.gifVoronoi.backgroundColor
@@ -454,7 +466,13 @@ export function renderFrame(
   else ctx.fillRect(0, 0, width, height);
 
   if (state.appMode !== 'gif-paint') releasePaintRenderer(canvas);
-  if (state.appMode === 'gif-paint' && state.paint) {
+  if (state.appMode !== 'gif-glitch') releaseGlitchRenderer(canvas);
+  if (state.appMode === 'gif-glitch') {
+    const map = preview ? glitchPreviews : glitchRenderers;
+    let glitcher = map.get(canvas);
+    if (!glitcher) { glitcher = new CpuGlitchRenderer(preview); map.set(canvas, glitcher); }
+    ctx.drawImage(glitcher.render(state.glitchAssets, state.glitch, t, width, height, design), 0, 0);
+  } else if (state.appMode === 'gif-paint' && state.paint) {
     if (preview) {
       let painter = paintPreviews.get(canvas);
       if (!painter) { painter = new PaintPreviewRenderer(); paintPreviews.set(canvas, painter); }

@@ -3,6 +3,7 @@ import { loadAnimatedGifAssets } from './lib/animatedGifAssets';
 import { DEFAULT_PAINT_SETTINGS, EMPTY_PAINT, normalizePaintSettings, type PaintAsset, type PaintDocument, type PaintSettings, type PaintStroke } from './modes/paint/model';
 import { loadGridAssets } from './modes/grid/assets';
 import { DEFAULT_GRID, normalizeGrid, GridAsset, GridConfig } from './modes/grid/model';
+import { DEFAULT_GLITCH, normalizeGlitch, GlitchAsset, GlitchConfig } from './modes/glitch/model';
 import { createRingsResourceTracker } from './modes/rings/resources';
 import { DEFAULT_RINGS, normalizeRings, RingsAsset, RingsConfig } from './modes/rings/model';
 import { create } from 'zustand';
@@ -52,6 +53,8 @@ export interface DocumentState {
   flythrough: FlythroughConfig;
   gridAssets: GridAsset[];
   grid: GridConfig;
+  glitchAssets: GlitchAsset[];
+  glitch: GlitchConfig;
   ringsAssets: RingsAsset[];
   rings: RingsConfig;
   tunnelAssets: TunnelAsset[];
@@ -166,6 +169,13 @@ export interface AppState extends DocumentState {
   clearGridAssets: () => void;
   reorderGridAssets: (activeId: string, overId: string) => void;
   updateGrid: (updates: Partial<GridConfig>) => void;
+
+  replaceGlitchAssets: (files: File[]) => Promise<void>;
+  addGlitchAssets: (files: File[]) => Promise<void>;
+  removeGlitchAsset: (id: string) => void;
+  clearGlitchAssets: () => void;
+  reorderGlitchAssets: (activeId: string, overId: string) => void;
+  updateGlitch: (updates: Partial<GlitchConfig>) => void;
 
   // GIF rings library and procedural scene
   replaceRingsAssets: (files: File[]) => Promise<void>;
@@ -401,6 +411,8 @@ export const useStore = create<AppState>()(
       flythrough: { ...DEFAULT_FLYTHROUGH },
       gridAssets: [],
       grid: normalizeGrid(DEFAULT_GRID),
+      glitchAssets: [],
+      glitch: normalizeGlitch(DEFAULT_GLITCH),
       ringsAssets: [],
       rings: { ...DEFAULT_RINGS },
       tunnelAssets: [],
@@ -441,6 +453,8 @@ export const useStore = create<AppState>()(
         flythrough: doc.flythrough ? { ...DEFAULT_FLYTHROUGH, ...doc.flythrough } : { ...DEFAULT_FLYTHROUGH },
         gridAssets: doc.gridAssets ?? [],
         grid: normalizeGrid(doc.grid),
+        glitchAssets: doc.glitchAssets ?? [],
+        glitch: normalizeGlitch(doc.glitch),
         ringsAssets: doc.ringsAssets ?? [],
         rings: normalizeRings(doc.rings),
         tunnelAssets: doc.tunnelAssets ?? [],
@@ -773,6 +787,16 @@ export const useStore = create<AppState>()(
       reorderGridAssets: (activeId, overId) => set(s => ({ gridAssets: reorder(s.gridAssets, activeId, overId) })),
       updateGrid: updates => set(s => ({ grid: normalizeGrid({ ...s.grid, ...updates }) })),
 
+      replaceGlitchAssets: async files => set({ glitchAssets: await loadAnimatedGifAssets(files) }),
+      addGlitchAssets: async files => {
+        const assets = await loadAnimatedGifAssets(files);
+        set(s => ({ glitchAssets: [...s.glitchAssets, ...assets] }));
+      },
+      removeGlitchAsset: id => set(s => ({ glitchAssets: s.glitchAssets.filter(asset => asset.id !== id) })),
+      clearGlitchAssets: () => set({ glitchAssets: [] }),
+      reorderGlitchAssets: (activeId, overId) => set(s => ({ glitchAssets: reorder(s.glitchAssets, activeId, overId) })),
+      updateGlitch: updates => set(s => ({ glitch: normalizeGlitch({ ...s.glitch, ...updates }) })),
+
       replaceRingsAssets: async (files) => set({ ringsAssets: await imageAssetsFromFiles(files) }),
       addRingsAssets: async (files) => {
         const assets = await imageAssetsFromFiles(files);
@@ -887,6 +911,8 @@ export const useStore = create<AppState>()(
         flythrough: s.flythrough,
         gridAssets: s.gridAssets,
         grid: s.grid,
+        glitchAssets: s.glitchAssets,
+        glitch: s.glitch,
         ringsAssets: s.ringsAssets,
         rings: s.rings,
         tunnelAssets: s.tunnelAssets,
@@ -905,6 +931,7 @@ export const useStore = create<AppState>()(
         && a.camera3d === b.camera3d && a.flythroughAssets === b.flythroughAssets
         && a.flythrough === b.flythrough && a.tunnelAssets === b.tunnelAssets
         && a.grid === b.grid && a.gridAssets === b.gridAssets
+        && a.glitch === b.glitch && a.glitchAssets === b.glitchAssets
         && a.rings === b.rings && a.ringsAssets === b.ringsAssets
         && a.tunnel === b.tunnel && a.gifVoronoiAssets === b.gifVoronoiAssets
         && a.gifVoronoi === b.gifVoronoi && a.landscapeTerrainAssets === b.landscapeTerrainAssets
@@ -941,8 +968,8 @@ export const useStore = create<AppState>()(
 );
 
 export function getDocumentSnapshot(): DocumentState {
-  const { paint, layers, polygonLayers, mesh3dLayers, camera3d, flythroughAssets, flythrough, gridAssets, grid, ringsAssets, rings, tunnelAssets, tunnel, gifVoronoiAssets, gifVoronoi, landscapeTerrainAssets, landscapeSkySources, landscape, canvasBg, canvasAspect, masterFx } = useStore.getState();
-  return { paint, layers, polygonLayers, mesh3dLayers, camera3d, flythroughAssets, flythrough, gridAssets, grid, ringsAssets, rings, tunnelAssets, tunnel, gifVoronoiAssets, gifVoronoi, landscapeTerrainAssets, landscapeSkySources, landscape, canvasBg, canvasAspect, masterFx };
+  const { paint, layers, polygonLayers, mesh3dLayers, camera3d, flythroughAssets, flythrough, gridAssets, grid, glitchAssets, glitch, ringsAssets, rings, tunnelAssets, tunnel, gifVoronoiAssets, gifVoronoi, landscapeTerrainAssets, landscapeSkySources, landscape, canvasBg, canvasAspect, masterFx } = useStore.getState();
+  return { paint, layers, polygonLayers, mesh3dLayers, camera3d, flythroughAssets, flythrough, gridAssets, grid, glitchAssets, glitch, ringsAssets, rings, tunnelAssets, tunnel, gifVoronoiAssets, gifVoronoi, landscapeTerrainAssets, landscapeSkySources, landscape, canvasBg, canvasAspect, masterFx };
 }
 
 export const undo = () => useStore.temporal.getState().undo();
@@ -970,11 +997,13 @@ function scheduleRingsResourceSweep() {
   });
 }
 const stopRingsTracking = useStore.subscribe((state, previous) => {
-  if (state.ringsAssets === previous.ringsAssets && state.gridAssets === previous.gridAssets && state.paint.assets === previous.paint.assets) return;
+  if (state.ringsAssets === previous.ringsAssets && state.gridAssets === previous.gridAssets && state.glitchAssets === previous.glitchAssets && state.paint.assets === previous.paint.assets) return;
   ringsResources.remember(previous.paint.assets);
   ringsResources.remember(state.paint.assets);
   ringsResources.remember(previous.gridAssets);
   ringsResources.remember(state.gridAssets);
+  ringsResources.remember(previous.glitchAssets);
+  ringsResources.remember(state.glitchAssets);
   ringsResources.remember(previous.ringsAssets);
   ringsResources.remember(state.ringsAssets);
   scheduleRingsResourceSweep();

@@ -1,4 +1,5 @@
 import { DEFAULT_GRID, normalizeGrid } from '../modes/grid/model';
+import { DEFAULT_GLITCH } from '../modes/glitch/model';
 import { DEFAULT_RINGS } from '../modes/rings/model';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CAMERA3D, DEFAULT_FLYTHROUGH, DEFAULT_GIF_VORONOI, DEFAULT_LANDSCAPE, DEFAULT_MASTER_FX, DEFAULT_TUNNEL, Layer, PolygonLayer } from '../types';
@@ -69,6 +70,8 @@ function state(appMode: RenderState['appMode'], layers: Layer[] = []): RenderSta
     flythrough: DEFAULT_FLYTHROUGH,
     gridAssets: [],
     grid: DEFAULT_GRID,
+    glitchAssets: [],
+    glitch: DEFAULT_GLITCH,
     ringsAssets: [],
     rings: DEFAULT_RINGS,
     tunnelAssets: [],

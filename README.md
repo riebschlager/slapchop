@@ -206,6 +206,36 @@ for the product decision and incremental architecture direction.
   to fill cells without cropping. Folder selection replaces the library;
   Add GIF files appends to it. Animated GIFs are required. All assets are
   embedded in projects, with identical layout semantics in GPU and Canvas 2D.
+- **GIF Glitch** — build an ever-growing collage from a folder of animated
+  GIFs that datamosh into the frame. At each spawn interval a new GIF is placed
+  over the scene: the scene beneath it freezes, the incoming GIF's own frame-to-
+  frame motion drags blocks of that frozen image around, and macroblocks snap
+  to the clean GIF over the glitch-in duration. Glitches compound as new GIFs
+  arrive on top of ones still correcting. Block corruption adds artifacts built
+  from the image itself — repeated neighbour blocks, downward row smears,
+  colour bleeding in from the incoming GIF, and blocks collapsed to a few flat
+  cells — so empty background stays clean. Configure spawn interval, glitch-in
+  duration, tile size and variation, tilt, motion displacement, block size,
+  block corruption, feedback decay, recovery pattern (clustered, scattered,
+  motion weighted, directional sweep), GIF speed, seeded shuffle, and
+  background. The live preview applies edits to the running collage; exports
+  always grow the collage from an empty frame at time 0. Animated GIFs are
+  required, and sources are embedded in projects.
+
+  GIF Glitch has two looks with the same collage, timing, recovery order, and
+  artifacts. The **full** look runs on the GPU. It warps the frozen scene by
+  the incoming GIF's motion with sub-pixel precision. It adds a
+  motion-compensated **Residual**, so the new GIF's colour and edges bloom
+  inside the frozen image. Glitched blocks get codec-style chroma bleed, and
+  recovering regions grow with soft edges. Up to 40 settled GIFs keep
+  animating before the oldest freeze. The **lite** look is the original
+  Canvas 2D renderer. It moves whole blocks, has no Residual control, and
+  keeps 14 settled GIFs animating. The full look is the default on WebGPU and
+  WebGL; open `/?glitch=lite` to compare it with the lite look on the same
+  backend. Canvas 2D sessions always get the lite look, whether the
+  backend was forced, the GPU failed to start, or it failed mid-session. The
+  inspector then shows a notice. An export uses the same renderer, and so
+  the same look, as the live canvas.
 - **GIF Voronoi** — divide the flat output stage into a seeded organic cell
   field and populate it from a sortable folder library of GIFs. Configure cell
   density, irregularity, animated point drift, occupancy,
@@ -278,7 +308,7 @@ never written to project files, undo history, logs, or error messages.
 ### Load a folder into a mode
 
 The library button beside each folder control (texture folder, Flythrough,
-Tunnel, Rings, Voronoi, Landscape terrain and sky, Grid, Paint) lists your
+Tunnel, Rings, Voronoi, Landscape terrain and sky, Grid, Glitch, Paint) lists your
 folders with how many items that destination can use. Tunnel, Rings, Voronoi
 and Paint offer Add or Replace; the other destinations replace, and a selected
 Landscape sky folder is replaced from the Inspector.
@@ -369,6 +399,10 @@ files from V1–V14 open in the original 9:16 portrait frame, and older builds
 refuse V15 files rather than render a landscape or square document into the
 portrait frame.
 
+Format version 16 adds the GIF Glitch library and settings. It is otherwise
+identical to V15; earlier files open with an empty glitch library and default
+settings, and older builds refuse V16 files.
+
 Projects also record the mode that was active when saved, and opening one
 switches to that mode. The field is optional: files saved before it existed
 open in whichever mode is current, and earlier V15 builds ignore it.
@@ -388,6 +422,11 @@ a backend for comparison: `?renderer=2d` for Canvas 2D, and `?renderer=webgl` to
 reproduce the desktop app's GPU path in a browser. Exports always use the same
 renderer as the live canvas.
 
+GIF Glitch renders GPU-first, with Canvas 2D as a lesser fallback, rather than
+keeping the two renderers pixel-aligned; see
+[the decision record](docs/architecture/glitch-gpu-first.md). `?glitch=lite` keeps
+its Canvas 2D look on a GPU backend for comparison.
+
 GIF Paint also has an opt-in retained GPU **autopaint prototype**: open
 `/?paint=gpu` (WebGPU preference) or `/?paint=gpu&renderer=webgl`. It batches
 stamps into persistent GPU textures while saved paint and drafts keep their
@@ -405,7 +444,7 @@ Choose **9:16** (1080×1920, the default), **16:9** (1920×1080), or **1:1**
 the project and is part of undo history. Switching keeps every mode's content at
 the same scale around the center of the frame: the frame widens, narrows, or
 crops, and switching back restores the original framing exactly. Modes that fill
-the frame (GIF Grid, autopaint, GIF Voronoi) re-lay out to the new frame; 3D
+the frame (GIF Grid, GIF Glitch, autopaint, GIF Voronoi) re-lay out to the new frame; 3D
 Space keeps world units at design-pixel scale; scene cameras (GIF Flythrough,
 GIF Tunnel, GIF Landscape) keep their vertical field of view and show more or
 less to the sides. The aspect is locked while an export or live-output stream is
