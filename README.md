@@ -221,6 +221,21 @@ for the product decision and incremental architecture direction.
   background. The live preview applies edits to the running collage; exports
   always grow the collage from an empty frame at time 0. Animated GIFs are
   required, and sources are embedded in projects.
+
+  GIF Glitch has two looks with the same collage, timing, recovery order, and
+  artifacts. The **full** look runs on the GPU. It warps the frozen scene by
+  the incoming GIF's motion with sub-pixel precision. It adds a
+  motion-compensated **Residual**, so the new GIF's colour and edges bloom
+  inside the frozen image. Glitched blocks get codec-style chroma bleed, and
+  recovering regions grow with soft edges. Up to 40 settled GIFs keep
+  animating before the oldest freeze. The **lite** look is the original
+  Canvas 2D renderer. It moves whole blocks, has no Residual control, and
+  keeps 14 settled GIFs animating. The lite look is still the default; open
+  `/?glitch=gpu` (add `&renderer=webgl` for the desktop app's backend) to use
+  the full look. Canvas 2D sessions always get the lite look, whether the
+  backend was forced, the GPU failed to start, or it failed mid-session. The
+  inspector then shows a notice. An export uses the same renderer, and so
+  the same look, as the live canvas.
 - **GIF Voronoi** — divide the flat output stage into a seeded organic cell
   field and populate it from a sortable folder library of GIFs. Configure cell
   density, irregularity, animated point drift, occupancy,
@@ -406,6 +421,11 @@ renderer is kept as a fallback and as a reference implementation. Two URL flags 
 a backend for comparison: `?renderer=2d` for Canvas 2D, and `?renderer=webgl` to
 reproduce the desktop app's GPU path in a browser. Exports always use the same
 renderer as the live canvas.
+
+GIF Glitch renders GPU-first, with Canvas 2D as a lesser fallback, rather than
+keeping the two renderers pixel-aligned; see
+[the decision record](docs/architecture/glitch-gpu-first.md). Its full look is
+opt-in behind `?glitch=gpu` until it becomes the default.
 
 GIF Paint also has an opt-in retained GPU **autopaint prototype**: open
 `/?paint=gpu` (WebGPU preference) or `/?paint=gpu&renderer=webgl`. It batches

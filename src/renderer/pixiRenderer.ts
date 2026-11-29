@@ -5,6 +5,7 @@ import { resolveGrid } from '../modes/grid/model';
 import { CpuGlitchRenderer } from '../modes/glitch/cpuRenderer';
 import { GpuGlitchRenderer } from '../modes/glitch/gpu/GpuGlitchRenderer';
 import { GlitchMotionTextures } from '../modes/glitch/gpu/MotionTextures';
+import { isGpuGlitchEnabled } from '../modes/glitch/look';
 import { resolveRings } from '../modes/rings/model';
 import { mirroredTextureSource } from '../lib/textureMapping';
 import { TextureTiling } from '../types';
@@ -187,10 +188,9 @@ export class PixiSceneRenderer {
   private glitchRenderer: CpuGlitchRenderer | null = null;
   private glitchSprite = new Sprite();
   private glitchTexture: Texture | null = null;
-  // Dev flag: ?glitch=gpu opts into the GPU-first GIF Glitch renderer while it
-  // reaches parity with the Canvas 2D look (docs/features/glitch-gpu-plan.md).
-  private gpuGlitchEnabled = typeof window !== 'undefined'
-    && new URLSearchParams(window.location.search).get('glitch') === 'gpu';
+  // The GPU-first GIF Glitch renderer is opt-in until it becomes the default
+  // (docs/features/glitch-gpu-plan.md); see isGpuGlitchEnabled.
+  private gpuGlitchEnabled = isGpuGlitchEnabled();
   private gpuGlitchPreview: GpuGlitchRenderer | null = null;
   private gpuGlitchExport: GpuGlitchRenderer | null = null;
   // Packed motion vectors per (GIF, frame), shared by both GPU glitch renderers.

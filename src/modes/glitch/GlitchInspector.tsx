@@ -3,12 +3,16 @@ import Slider from '../../components/controls/Slider';
 import Select from '../../components/controls/Select';
 import Toggle from '../../components/controls/Toggle';
 import MasterFxPanel from '../../components/panels/MasterFxPanel';
+import { useRendererStatus } from '../../hooks/useRendererStatus';
 import { useStore } from '../../store';
+import { glitchLook, isGpuGlitchEnabled } from './look';
 import type { GlitchRecoveryPattern } from './model';
 
 export default function GlitchInspector() {
   const c = useStore(s => s.glitch);
   const update = useStore(s => s.updateGlitch);
+  const rendererStatus = useRendererStatus();
+  const look = glitchLook(rendererStatus, isGpuGlitchEnabled());
 
   return (
     <div>
@@ -17,6 +21,13 @@ export default function GlitchInspector() {
         <p className="mt-1 text-[10px] leading-relaxed text-ui-text-subtle">
           Layer GIFs that datamosh in — distorting the frozen scene with incoming motion before correcting themselves.
         </p>
+        {/* Only Canvas 2D can't draw the full look; GPU sessions on the Canvas
+            2D look by default aren't degraded, so they get no warning. */}
+        {rendererStatus === 'canvas2d' && (
+          <p role="status" className="mt-2 rounded border border-amber-900/50 bg-amber-950/30 px-2 py-1.5 text-[11px] leading-snug text-amber-400/80">
+            Lite glitch: full quality needs GPU rendering.
+          </p>
+        )}
       </div>
 
       <ControlSection sectionKey="Glitch collage" title={<span>Collage &amp; timing</span>}>
@@ -32,7 +43,10 @@ export default function GlitchInspector() {
         <Slider size="sm" label="Block size · px" value={c.blockSize} min={8} max={64} step={4} onChange={blockSize => update({ blockSize })} />
         <Slider size="sm" label="Block corruption" value={c.corruption} min={0} max={1} step={0.01} onChange={corruption => update({ corruption })} />
         <Slider size="sm" label="Feedback decay" value={c.feedbackDecay} min={0} max={0.95} step={0.01} onChange={feedbackDecay => update({ feedbackDecay })} />
-        <Slider size="sm" label="Residual" value={c.residualGain} min={0} max={1} step={0.01} onChange={residualGain => update({ residualGain })} />
+        {/* Residual exists only in the GPU renderer's datamosh step. */}
+        {look === 'full' && (
+          <Slider size="sm" label="Residual" value={c.residualGain} min={0} max={1} step={0.01} onChange={residualGain => update({ residualGain })} />
+        )}
         <Select
           label="Recovery pattern"
           value={c.recoveryPattern}

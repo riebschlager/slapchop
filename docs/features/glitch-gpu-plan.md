@@ -370,6 +370,41 @@ Single-frame peaks, when several layers step on the same frame, can exceed it.
   mid-session GPU-failure fallback.
 - README: describe both looks and that an export uses the active renderer.
 
+**Status: done.** Notes and deviations:
+
+- **Observable renderer status.** `getActiveRendererName()` is a plain
+  module variable, and it reads as `canvas2d` while the GPU is still
+  initializing. `loop.ts` now also publishes a `RendererStatus` (`pending`,
+  `webgpu`, `webgl`, `canvas2d`) with a subscription, read through
+  `useRendererStatus()`. The notice therefore appears on a mid-session GPU
+  failure without a reload, and never flashes during startup.
+- **Notice only on Canvas 2D,** as planned: forced, failed to initialize, or
+  fell back mid-session. GPU sessions still on the default lite look get no
+  notice. Nothing is degraded there; it is the current product default.
+- **Residual shows only for the full look** (`glitchLook` in `look.ts`),
+  since no other renderer uses it. Its value is still saved and normalized
+  either way.
+- **One switch for the default.** `isGpuGlitchEnabled()` in `look.ts` is now
+  the only place that reads `?glitch=gpu`. `pixiRenderer` and the inspector
+  both use it, so flipping the default is a change to that function.
+- **Verified** headlessly: default (no notice, no Residual), `?glitch=gpu` on
+  WebGPU and WebGL (Residual, no notice), and `?renderer=2d` with and without
+  the flag (notice, no Residual). After a simulated mid-session GPU failure
+  the notice appears and Residual hides.
+
+## Before flipping the default
+
+Flipping the default is a product decision. Open items from the phases above:
+
+- Run `npm run tauri dev` (WebGL) for a first launch and an export. Shader
+  compilation on a clean machine is unverified (phase 6 and 7 notes).
+- WebGL p95 is 10.5 ms in the worst case measured (40 layers plus 4
+  concurrent glitches). If the desktop app needs headroom, try a GPU bake
+  cap around 30, or cheaper chroma averaging.
+- One WebGPU export hung once during phase 7 testing and never recurred.
+- Once the default flips, the README's "lite look is still the default"
+  sentence and the `?glitch=gpu` mentions change.
+
 ## Verification
 
 - **Unit:** timeline, motion analysis on synthetic shifted frames, data
