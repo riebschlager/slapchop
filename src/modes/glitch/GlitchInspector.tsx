@@ -21,8 +21,8 @@ export default function GlitchInspector() {
         <p className="mt-1 text-[10px] leading-relaxed text-ui-text-subtle">
           Layer GIFs that datamosh in — distorting the frozen scene with incoming motion before correcting themselves.
         </p>
-        {/* Only Canvas 2D can't draw the full look; GPU sessions on the Canvas
-            2D look by default aren't degraded, so they get no warning. */}
+        {/* Only Canvas 2D can't draw the full look. A GPU session that asked
+            for the lite look with ?glitch=lite isn't degraded, so no warning. */}
         {rendererStatus === 'canvas2d' && (
           <p role="status" className="mt-2 rounded border border-amber-900/50 bg-amber-950/30 px-2 py-1.5 text-[11px] leading-snug text-amber-400/80">
             Lite glitch: full quality needs GPU rendering.

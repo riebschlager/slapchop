@@ -87,8 +87,8 @@ function createTarget(width: number, height: number): RenderTexture {
 }
 
 /**
- * PixiJS GIF Glitch renderer: the GPU-first path, opt-in behind `?glitch=gpu`
- * while it reaches parity with the Canvas 2D look. Schedule, layout, and
+ * PixiJS GIF Glitch renderer: the GPU-first path and the default look on GPU
+ * backends (CpuGlitchRenderer is the lite fallback). Schedule, layout, and
  * block decisions come from the same shared code as CpuGlitchRenderer; this
  * class only moves pixels, and only between GPU textures.
  *

@@ -1,12 +1,13 @@
 import type { RendererStatus } from '../../renderer/loop';
 
 /**
- * Which GIF Glitch renderer draws, per docs/architecture/glitch-gpu-first.md.
- * The GPU-first renderer is opt-in behind `?glitch=gpu` until it becomes the
- * default; flipping the default is a change to this function alone.
+ * Whether GPU backends draw GIF Glitch with the GPU-first renderer, per
+ * docs/architecture/glitch-gpu-first.md. It is the default; `?glitch=lite`
+ * keeps the Canvas 2D renderer on a GPU backend, for comparing the looks.
+ * Canvas 2D sessions always draw the lite look.
  */
 export function isGpuGlitchEnabled(): boolean {
-  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('glitch') === 'gpu';
+  return typeof window === 'undefined' || new URLSearchParams(window.location.search).get('glitch') !== 'lite';
 }
 
 /**

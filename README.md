@@ -230,9 +230,9 @@ for the product decision and incremental architecture direction.
   recovering regions grow with soft edges. Up to 40 settled GIFs keep
   animating before the oldest freeze. The **lite** look is the original
   Canvas 2D renderer. It moves whole blocks, has no Residual control, and
-  keeps 14 settled GIFs animating. The lite look is still the default; open
-  `/?glitch=gpu` (add `&renderer=webgl` for the desktop app's backend) to use
-  the full look. Canvas 2D sessions always get the lite look, whether the
+  keeps 14 settled GIFs animating. The full look is the default on WebGPU and
+  WebGL; open `/?glitch=lite` to compare it with the lite look on the same
+  backend. Canvas 2D sessions always get the lite look, whether the
   backend was forced, the GPU failed to start, or it failed mid-session. The
   inspector then shows a notice. An export uses the same renderer, and so
   the same look, as the live canvas.
@@ -424,8 +424,8 @@ renderer as the live canvas.
 
 GIF Glitch renders GPU-first, with Canvas 2D as a lesser fallback, rather than
 keeping the two renderers pixel-aligned; see
-[the decision record](docs/architecture/glitch-gpu-first.md). Its full look is
-opt-in behind `?glitch=gpu` until it becomes the default.
+[the decision record](docs/architecture/glitch-gpu-first.md). `?glitch=lite` keeps
+its Canvas 2D look on a GPU backend for comparison.
 
 GIF Paint also has an opt-in retained GPU **autopaint prototype**: open
 `/?paint=gpu` (WebGPU preference) or `/?paint=gpu&renderer=webgl`. It batches

@@ -188,8 +188,8 @@ export class PixiSceneRenderer {
   private glitchRenderer: CpuGlitchRenderer | null = null;
   private glitchSprite = new Sprite();
   private glitchTexture: Texture | null = null;
-  // The GPU-first GIF Glitch renderer is opt-in until it becomes the default
-  // (docs/features/glitch-gpu-plan.md); see isGpuGlitchEnabled.
+  // GIF Glitch renders GPU-first unless ?glitch=lite asks for the Canvas 2D
+  // look (docs/architecture/glitch-gpu-first.md); see isGpuGlitchEnabled.
   private gpuGlitchEnabled = isGpuGlitchEnabled();
   private gpuGlitchPreview: GpuGlitchRenderer | null = null;
   private gpuGlitchExport: GpuGlitchRenderer | null = null;

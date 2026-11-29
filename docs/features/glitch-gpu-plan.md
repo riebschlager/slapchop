@@ -392,9 +392,14 @@ Single-frame peaks, when several layers step on the same frame, can exceed it.
   the flag (notice, no Residual). After a simulated mid-session GPU failure
   the notice appears and Residual hides.
 
-## Before flipping the default
+## Default flipped (2026-11-28)
 
-Flipping the default is a product decision. Open items from the phases above:
+GIF Glitch now uses the GPU renderer by default on WebGPU and WebGL.
+`isGpuGlitchEnabled()` reads `?glitch=lite` to keep the Canvas 2D look on a GPU
+backend for comparison. `?glitch=gpu` is no longer needed. The per-phase
+status notes above say "behind `?glitch=gpu`" as of when they were written.
+
+Items still open when the default flipped:
 
 - Run `npm run tauri dev` (WebGL) for a first launch and an export. Shader
   compilation on a clean machine is unverified (phase 6 and 7 notes).
@@ -402,8 +407,6 @@ Flipping the default is a product decision. Open items from the phases above:
   concurrent glitches). If the desktop app needs headroom, try a GPU bake
   cap around 30, or cheaper chroma averaging.
 - One WebGPU export hung once during phase 7 testing and never recurred.
-- Once the default flips, the README's "lite look is still the default"
-  sentence and the `?glitch=gpu` mentions change.
 
 ## Verification
 
