@@ -262,6 +262,42 @@ ignores it. Notes and deviations:
 - Stretch goal, behind a perf check: 8×8 block quantization (block mean plus a
   few low-frequency terms) for ringing. Ship it only if it holds 60 fps.
 
+**Status: done, behind `?glitch=gpu`, without the stretch goal.** The
+composite is now three passes per glitching layer per frame: the block look
+(phase 5, plus the ring), a chroma grid, then a final pass that recombines
+them. Notes and deviations:
+
+- **Chroma resolution.** Chroma is stored at 4 × 4 cells per macroblock
+  (`CHROMA_CELLS`), not half resolution. True 4:2:0 cells are 1–2 px at
+  export sizes and don't read. Cells tile each block exactly (integer cell
+  bounds) and average with alpha weighting in BT.601 YCbCr. The final pass
+  keeps the look's luma and upsamples chroma bilinearly between cell centres,
+  weighted by each cell's coverage, so empty cells don't pull colour to grey.
+  Only glitched blocks are subsampled. Recovered and off-GIF blocks stay
+  exact, so nothing pops when a layer settles. They still feed their
+  neighbours' chroma, so colour bleeds across block edges.
+- **Recovery ring.** `packBlockStates` marks the sides of each glitched block
+  that border a block showing the recovered frame, after streaks. The look
+  pass blends toward the clean frame by up to `RECOVERY_RING` (0.6) at that
+  edge, fading linearly to nothing across one block. Off-GIF edge blocks got
+  their own kind (`BLOCK_OUTSIDE`), which the CPU draws exactly like clean,
+  so they never soften the frozen scene at a GIF's edge. The ring is a
+  blend toward the clean frame rather than a motion-compensated residual.
+  It reads as the edge catching up and needs no extra state.
+- **8×8 quantization not attempted.** We still have no GPU-time
+  measurement to gate it on (phase 7). It is left as open question 2.
+- **Look.** At export sizes the ring is clearly visible: recovering regions
+  grow with soft edges instead of hard tile swaps. Chroma bleed is subtle at
+  the default block size (6 px cells at full resolution, 3 px at half) and
+  becomes noticeable with larger blocks. If it should be stronger, lower
+  `CHROMA_CELLS` to 2.
+- **Cost.** Steady-state CPU-side timings are unchanged (`render` max 3 ms on
+  WebGPU, 1.9 ms on WebGL in the slider-drive run), with no frame over 20 ms.
+  The very first run after the change showed one 467 ms gap on WebGL that
+  never recurred in later runs. That fits a cold shader compile cached by the
+  OS afterwards. Phase 7 should check first-use compiles on a clean
+  machine and in Tauri.
+
 ### 7. Layer lifetime and performance
 
 - Profile 1080×1920 with 3 to 4 concurrent glitches at the default spawn

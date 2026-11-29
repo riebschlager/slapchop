@@ -1,7 +1,7 @@
 import type { CanvasSize } from '../../lib/canvasSize';
 import { getGifFrameAtTime } from '../../lib/gifUtils';
 import type { GlitchAsset, GlitchConfig, GlitchLayerSpec } from './model';
-import { BLOCK_BLEED, BLOCK_CLEAN, BLOCK_PIXELATE, BLOCK_SMEAR, BLOCK_STALE, planGlitchBlocks } from './blockPlan';
+import { BLOCK_BLEED, BLOCK_CLEAN, BLOCK_OUTSIDE, BLOCK_PIXELATE, BLOCK_SMEAR, BLOCK_STALE, planGlitchBlocks } from './blockPlan';
 import {
   blockShiftSource,
   blockSizePx,
@@ -226,7 +226,7 @@ export class CpuGlitchRenderer {
         const kind = plan.kind[i];
         const param = plan.param[i];
 
-        if (kind === BLOCK_CLEAN) {
+        if (kind === BLOCK_CLEAN || kind === BLOCK_OUTSIDE) {
           ctx.drawImage(this.layerTempCanvas, px, py, bw, bh, px, py, bw, bh);
         } else if (kind === BLOCK_SMEAR) {
           ctx.drawImage(res.feedback, px, py, bw, bh, px, py, bw, bh);

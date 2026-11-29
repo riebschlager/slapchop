@@ -4,10 +4,15 @@ import {
   BLOCK_BLEED,
   BLOCK_CLEAN,
   BLOCK_FEEDBACK,
+  BLOCK_OUTSIDE,
   BLOCK_PIXELATE,
   BLOCK_SMEAR,
   BLOCK_STALE,
   type BlockPlan,
+  EDGE_DOWN,
+  EDGE_LEFT,
+  EDGE_RIGHT,
+  EDGE_UP,
   packBlockStates,
   planGlitchBlocks,
   STATE_PARAM_ZERO
@@ -54,13 +59,13 @@ describe('planGlitchBlocks', () => {
         const mag = cell < 0 ? 0 : mf.magnitudes[2 * 64 + cell];
         const threshold = blockRecoveryThreshold('motion', bc, br, plan.cols, plan.rows, 9876, mag);
         const op = cell < 0 || 0.35 >= threshold ? null : pickBlockCorruption(bc, br, 41, 9876, 1, mag, threshold - 0.35 < RECOVERY_FRONTIER);
-        const expected = cell < 0 || 0.35 >= threshold ? BLOCK_CLEAN : op ? kinds[op.kind] : BLOCK_FEEDBACK;
+        const expected = cell < 0 ? BLOCK_OUTSIDE : 0.35 >= threshold ? BLOCK_CLEAN : op ? kinds[op.kind] : BLOCK_FEEDBACK;
         const k = plan.kind[br * plan.cols + bc];
         expect(k).toBe(expected);
         seen.add(k);
       }
     }
-    expect(seen.size).toBeGreaterThanOrEqual(5);
+    expect(seen.size).toBeGreaterThanOrEqual(6);
   });
 
   it('clamps stale reads to the bounds and bleed reads to the output', () => {
@@ -82,9 +87,9 @@ describe('planGlitchBlocks', () => {
   });
 
   it('recovers every block once progress reaches 1, and corrupts none at zero corruption', () => {
-    expect(planGlitchBlocks({ ...input, progress: 1 }).kind.every(k => k === BLOCK_CLEAN)).toBe(true);
+    expect(planGlitchBlocks({ ...input, progress: 1 }).kind.every(k => k === BLOCK_CLEAN || k === BLOCK_OUTSIDE)).toBe(true);
     const calm = planGlitchBlocks({ ...input, progress: 0, config: { ...DEFAULT_GLITCH, corruption: 0 } });
-    expect([...calm.kind].every(k => k === BLOCK_CLEAN || k === BLOCK_FEEDBACK)).toBe(true);
+    expect([...calm.kind].every(k => k === BLOCK_CLEAN || k === BLOCK_OUTSIDE || k === BLOCK_FEEDBACK)).toBe(true);
   });
 });
 
@@ -93,7 +98,7 @@ describe('packBlockStates', () => {
     cols: 1, rows: kinds.length, blockPx: 10, kind: Uint8Array.from(kinds), param: Int32Array.from(params)
   });
   const unpack = (texels: Uint8Array, i: number) => ({
-    kind: texels[i * 4], up: texels[i * 4 + 1], param: texels[i * 4 + 2] * 256 + texels[i * 4 + 3] - STATE_PARAM_ZERO
+    kind: texels[i * 4], up: texels[i * 4 + 1] & 7, param: texels[i * 4 + 2] * 256 + texels[i * 4 + 3] - STATE_PARAM_ZERO
   });
 
   it('packs signed parameters', () => {
@@ -123,5 +128,32 @@ describe('packBlockStates', () => {
     const texels = packBlockStates(column([BLOCK_SMEAR, BLOCK_FEEDBACK, BLOCK_FEEDBACK], [15, 0, 0]));
     expect(unpack(texels, 1)).toEqual({ kind: BLOCK_SMEAR, up: 2, param: 15 });
     expect(unpack(texels, 2).kind).toBe(BLOCK_FEEDBACK);
+  });
+
+  it('marks the sides of glitched blocks that border a recovered block, but not off-GIF or streaked ones', () => {
+    // 3 × 3 grid: the centre is glitched; left recovered, right off the GIF,
+    // above recovered, below recovered but covered by a streak from the centre.
+    const plan: BlockPlan = {
+      cols: 3, rows: 3, blockPx: 10,
+      kind: Uint8Array.from([
+        BLOCK_FEEDBACK, BLOCK_CLEAN, BLOCK_FEEDBACK,
+        BLOCK_CLEAN, BLOCK_SMEAR, BLOCK_OUTSIDE,
+        BLOCK_FEEDBACK, BLOCK_CLEAN, BLOCK_FEEDBACK
+      ]),
+      param: Int32Array.from([0, 0, 0, 0, 20, 0, 0, 0, 0])
+    };
+    const texels = packBlockStates(plan);
+    const edges = (i: number) => texels[i * 4 + 1] >> 3;
+    expect(edges(4)).toBe(EDGE_LEFT | EDGE_UP);
+    expect(texels[4 * 4 + 1] & 7).toBe(1);
+    expect(edges(0)).toBe(EDGE_RIGHT | EDGE_DOWN);
+    expect(edges(2)).toBe(EDGE_LEFT);
+    expect(edges(1)).toBe(0);
+    expect(edges(5)).toBe(0);
+    expect(edges(6)).toBe(EDGE_UP);
+    // Streaked from the centre, so it is glitched, with no recovered neighbour.
+    expect(texels[7 * 4]).toBe(BLOCK_SMEAR);
+    expect(edges(7)).toBe(0);
+    expect(edges(8)).toBe(0);
   });
 });

@@ -10,7 +10,7 @@ import type { GifMotionField } from './motionField';
  * Renderers decide only how each block looks.
  */
 
-/** The incoming GIF frame: recovered, or centred outside the rotated GIF. */
+/** The incoming GIF frame: the block has recovered. */
 export const BLOCK_CLEAN = 0;
 /** The feedback image as is. */
 export const BLOCK_FEEDBACK = 1;
@@ -25,6 +25,12 @@ export const BLOCK_PIXELATE = 4;
  * Streaks draw after every block, over whatever the rows below show.
  */
 export const BLOCK_SMEAR = 5;
+/**
+ * The incoming GIF frame, because the block's centre lies outside the rotated
+ * GIF: it carries only the anti-aliased edge. It looks like BLOCK_CLEAN but
+ * isn't a recovery, so it never softens a neighbour's edge.
+ */
+export const BLOCK_OUTSIDE = 6;
 
 export interface BlockPlan {
   cols: number;
@@ -72,7 +78,10 @@ export function planGlitchBlocks(input: BlockPlanInput): BlockPlan {
       const cell = motionCellAt(b, mf.cols, mf.rows, px + bw / 2, py + bh / 2);
       // Blocks centred outside the rotated GIF only carry its anti-aliased
       // edge; show them clean so nothing pops in when the layer settles.
-      if (cell < 0) continue;
+      if (cell < 0) {
+        kind[i] = BLOCK_OUTSIDE;
+        continue;
+      }
 
       const mag = mf.magnitudes[mfOffset + cell] ?? 0;
       const threshold = blockRecoveryThreshold(config.recoveryPattern, bc, br, cols, rows, input.seed, mag);
@@ -102,15 +111,25 @@ export function planGlitchBlocks(input: BlockPlanInput): BlockPlan {
 /** Offset that makes a packed signed parameter unsigned. */
 export const STATE_PARAM_ZERO = 32768;
 
+/** Neighbour bits in a packed state: which sides border a block that shows the clean frame. */
+export const EDGE_LEFT = 1;
+export const EDGE_RIGHT = 2;
+export const EDGE_UP = 4;
+export const EDGE_DOWN = 8;
+
 /**
- * RGBA8 texels (`cols × rows`) for the GPU composite: (kind, streak rows
- * above + 1, param hi, param lo), with param offset by STATE_PARAM_ZERO.
+ * RGBA8 texels (`cols × rows`) for the GPU composite:
+ * (kind, streak rows above + 1 | recovered-neighbour bits << 3, param hi, param lo),
+ * with param offset by STATE_PARAM_ZERO.
  *
  * Streaks are resolved here. One always spans whole blocks (its length is a
  * whole number of blocks, or reaches the bounds), and later rows draw over
  * earlier ones, so each block shows the nearest streak at or above it in its
  * column that reaches it. Such a block packs as BLOCK_SMEAR with that
  * streak's length, and a smear block always shows its own streak.
+ *
+ * The neighbour bits mark the sides of a glitched block that border a block
+ * showing the recovered frame (after streaks), for the GPU's recovery ring.
  */
 export function packBlockStates(plan: BlockPlan, out = new Uint8Array(plan.cols * plan.rows * 4)): Uint8Array {
   const { cols, rows, blockPx, kind, param } = plan;
@@ -134,6 +153,19 @@ export function packBlockStates(plan: BlockPlan, out = new Uint8Array(plan.cols 
       out[i * 4 + 1] = up;
       out[i * 4 + 2] = v >> 8;
       out[i * 4 + 3] = v & 0xff;
+    }
+  }
+  // Second pass: neighbours' final kinds are known now.
+  const showsRecovered = (bc: number, br: number) =>
+    bc >= 0 && br >= 0 && bc < cols && br < rows && out[(br * cols + bc) * 4] === BLOCK_CLEAN;
+  for (let br = 0; br < rows; br++) {
+    for (let bc = 0; bc < cols; bc++) {
+      const i = br * cols + bc;
+      const k = out[i * 4];
+      if (k === BLOCK_CLEAN || k === BLOCK_OUTSIDE) continue;
+      const edges = (showsRecovered(bc - 1, br) ? EDGE_LEFT : 0) | (showsRecovered(bc + 1, br) ? EDGE_RIGHT : 0)
+        | (showsRecovered(bc, br - 1) ? EDGE_UP : 0) | (showsRecovered(bc, br + 1) ? EDGE_DOWN : 0);
+      out[i * 4 + 1] |= edges << 3;
     }
   }
   return out;

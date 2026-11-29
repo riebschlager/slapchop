@@ -13,7 +13,7 @@ import {
 } from '../layout';
 import type { GlitchAsset, GlitchConfig, GlitchLayerSpec } from '../model';
 import { getGifMotionField, NO_MOTION, prewarmGlitchMotion } from '../motionField';
-import { GlitchComposite } from './compositePass';
+import { CHROMA_CELLS, GlitchComposite } from './compositePass';
 import { DatamoshStep } from './datamoshStep';
 import type { GlitchMotionTextures } from './MotionTextures';
 import { createDataTexture } from './regionPass';
@@ -39,6 +39,9 @@ interface LayerSurfaces {
   clean: RenderTexture;
   /** The block composite over the bounds, refreshed with `clean`; the scene shows it. */
   composite: RenderTexture;
+  /** Composite scratch: the block look before chroma subsampling, and its chroma grid. */
+  look: RenderTexture;
+  chroma: RenderTexture;
   /** Packed block states (`packBlockStates`), one texel per block; recreated when the grid changes. */
   state: Texture;
   stateData: Uint8Array;
@@ -172,6 +175,8 @@ export class GpuGlitchRenderer {
     const back = createTarget(region.width, region.height);
     const clean = createTarget(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
     const composite = createTarget(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
+    const look = createTarget(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
+    const chroma = createTarget(CHROMA_CELLS, CHROMA_CELLS);
     const stateData = new Uint8Array(4);
     const state = createDataTexture(stateData, 1, 1);
     const sprite = new Sprite(composite);
@@ -189,7 +194,7 @@ export class GpuGlitchRenderer {
     this.passTransform.identity().translate(-region.x, -region.y);
     this.renderer.render({ container: this.scene, target: front, clear: true, transform: this.passTransform });
 
-    return { bounds, region, front, back, clean, composite, state, stateData, stateCols: 1, stateRows: 1, node, sprite };
+    return { bounds, region, front, back, clean, composite, look, chroma, state, stateData, stateCols: 1, stateRows: 1, node, sprite };
   }
 
   private releaseSurfaces(s: LayerSurfaces | null): void {
@@ -200,6 +205,8 @@ export class GpuGlitchRenderer {
     s.back.destroy(true);
     s.clean.destroy(true);
     s.composite.destroy(true);
+    s.look.destroy(true);
+    s.chroma.destroy(true);
     s.state.destroy(true);
   }
 
@@ -356,10 +363,12 @@ export class GpuGlitchRenderer {
       frameIdx: getFrameIndex(spec.asset.gifData, layerLocalTime(spec, simT, this.config))
     });
     if (plan.cols !== s.stateCols || plan.rows !== s.stateRows) {
-      // Safe to destroy: the composite pass binds the state texture only while it runs.
+      // Safe to destroy: the composite passes bind these only while they run.
       s.state.destroy(true);
       s.stateData = new Uint8Array(plan.cols * plan.rows * 4);
       s.state = createDataTexture(s.stateData, plan.cols, plan.rows);
+      s.chroma.destroy(true);
+      s.chroma = createTarget(plan.cols * CHROMA_CELLS, plan.rows * CHROMA_CELLS);
       s.stateCols = plan.cols;
       s.stateRows = plan.rows;
     }
@@ -372,7 +381,9 @@ export class GpuGlitchRenderer {
       blockPx,
       state: s.state,
       feedback: s.front,
-      clean: s.clean
+      clean: s.clean,
+      look: s.look,
+      chroma: s.chroma
     });
   }
 }
