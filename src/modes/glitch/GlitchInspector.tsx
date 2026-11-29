@@ -32,6 +32,7 @@ export default function GlitchInspector() {
         <Slider size="sm" label="Block size · px" value={c.blockSize} min={8} max={64} step={4} onChange={blockSize => update({ blockSize })} />
         <Slider size="sm" label="Block corruption" value={c.corruption} min={0} max={1} step={0.01} onChange={corruption => update({ corruption })} />
         <Slider size="sm" label="Feedback decay" value={c.feedbackDecay} min={0} max={0.95} step={0.01} onChange={feedbackDecay => update({ feedbackDecay })} />
+        <Slider size="sm" label="Residual" value={c.residualGain} min={0} max={1} step={0.01} onChange={residualGain => update({ residualGain })} />
         <Select
           label="Recovery pattern"
           value={c.recoveryPattern}

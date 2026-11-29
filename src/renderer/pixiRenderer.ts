@@ -4,6 +4,7 @@ import { PaintRenderer } from '../modes/paint/renderer';
 import { resolveGrid } from '../modes/grid/model';
 import { CpuGlitchRenderer } from '../modes/glitch/cpuRenderer';
 import { GpuGlitchRenderer } from '../modes/glitch/gpu/GpuGlitchRenderer';
+import { GlitchMotionTextures } from '../modes/glitch/gpu/MotionTextures';
 import { resolveRings } from '../modes/rings/model';
 import { mirroredTextureSource } from '../lib/textureMapping';
 import { TextureTiling } from '../types';
@@ -192,6 +193,8 @@ export class PixiSceneRenderer {
     && new URLSearchParams(window.location.search).get('glitch') === 'gpu';
   private gpuGlitchPreview: GpuGlitchRenderer | null = null;
   private gpuGlitchExport: GpuGlitchRenderer | null = null;
+  // Packed motion vectors per (GIF, frame), shared by both GPU glitch renderers.
+  private glitchMotionTextures: GlitchMotionTextures | null = null;
   private gridContainer = new Container();
   private gridSprites: Sprite[] = [];
   private gridMeshes: MeshSimple[] = [];
@@ -494,11 +497,11 @@ export class PixiSceneRenderer {
       // Preview and export keep separate sessions: the live timeline runs its
       // own clock, while exports are a function of (t, document state).
       if (preview && !this.gpuGlitchPreview) {
-        this.gpuGlitchPreview = new GpuGlitchRenderer(this.renderer, true, gif => this.getGifTextures(gif));
+        this.gpuGlitchPreview = new GpuGlitchRenderer(this.renderer, true, gif => this.getGifTextures(gif), this.getGlitchMotionTextures());
         this.root.addChildAt(this.gpuGlitchPreview.container, this.root.getChildIndex(this.glitchSprite) + 1);
       }
       if (!preview && !this.gpuGlitchExport) {
-        this.gpuGlitchExport = new GpuGlitchRenderer(this.renderer, false, gif => this.getGifTextures(gif));
+        this.gpuGlitchExport = new GpuGlitchRenderer(this.renderer, false, gif => this.getGifTextures(gif), this.getGlitchMotionTextures());
         this.root.addChildAt(this.gpuGlitchExport.container, this.root.getChildIndex(this.glitchSprite) + 1);
       }
       const glitcher = preview ? this.gpuGlitchPreview! : this.gpuGlitchExport!;
@@ -551,6 +554,8 @@ export class PixiSceneRenderer {
     this.gpuGlitchPreview = null;
     this.gpuGlitchExport?.destroy();
     this.gpuGlitchExport = null;
+    this.glitchMotionTextures?.destroy();
+    this.glitchMotionTextures = null;
     this.glitchSprite.texture = Texture.EMPTY;
     this.glitchTexture?.destroy(true);
     this.glitchTexture = null;
@@ -1514,6 +1519,11 @@ export class PixiSceneRenderer {
     return arr;
   }
 
+  private getGlitchMotionTextures(): GlitchMotionTextures {
+    this.glitchMotionTextures ??= new GlitchMotionTextures();
+    return this.glitchMotionTextures;
+  }
+
   private getStaticTexture(src?: string): Texture | null {
     if (!src) return null;
     const cached = this.staticTextures.get(src);
@@ -1574,6 +1584,7 @@ export class PixiSceneRenderer {
       gifs.add(asset.gifData);
       if (asset.src) srcs.add(asset.src);
     }
+    this.glitchMotionTextures?.sweep(gifs);
     for (const [gif, arr] of this.gifTextures) {
       if (!gifs.has(gif)) {
         arr.forEach((tx) => tx.destroy(true));

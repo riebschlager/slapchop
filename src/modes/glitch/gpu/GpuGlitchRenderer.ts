@@ -4,7 +4,6 @@ import { getGifFrameIndexAtTime } from '../../../lib/gifUtils';
 import type { GifData } from '../../../types';
 import { blockRecoveryThreshold } from '../blocks';
 import {
-  blockShiftSource,
   blockSizePx,
   displacementStrength,
   feedbackRegion,
@@ -15,6 +14,8 @@ import {
 } from '../layout';
 import type { GlitchAsset, GlitchConfig, GlitchLayerSpec } from '../model';
 import { getGifMotionField, NO_MOTION, prewarmGlitchMotion } from '../motionField';
+import { DatamoshStep } from './datamoshStep';
+import type { GlitchMotionTextures } from './MotionTextures';
 import {
   getFrameIndex,
   GlitchTimeline,
@@ -161,7 +162,7 @@ export class GpuGlitchRenderer {
   // Scratch display objects for offscreen passes; detached between uses.
   private readonly passRoot = new Container();
   private readonly frameSprite = new Sprite();
-  private readonly copyBatch = new QuadBatch(Texture.EMPTY);
+  private readonly datamosh = new DatamoshStep();
   private readonly passTransform = new Matrix();
 
   private width = 0;
@@ -173,7 +174,8 @@ export class GpuGlitchRenderer {
   constructor(
     private readonly renderer: Renderer,
     live: boolean,
-    private readonly gifTextures: (gif: GifData) => Texture[]
+    private readonly gifTextures: (gif: GifData) => Texture[],
+    private readonly motionTextures: GlitchMotionTextures
   ) {
     this.timeline = new GlitchTimeline<GpuLayerResource>(live);
     this.hooks = {
@@ -214,7 +216,7 @@ export class GpuGlitchRenderer {
     this.bakedSprite.texture = Texture.EMPTY;
     this.baked?.destroy(true);
     this.baked = null;
-    this.copyBatch.destroy();
+    this.datamosh.destroy();
     this.frameSprite.destroy();
     this.passRoot.destroy();
     this.container.destroy({ children: true });
@@ -327,62 +329,45 @@ export class GpuGlitchRenderer {
   }
 
   /**
-   * One simulation step of a layer's feedback: the CPU renderer's whole-block
-   * shifts, then the decay blend toward the incoming frame. Reads `front`,
-   * writes `back`, then swaps.
+   * One simulation step of a layer's feedback. On a GIF frame change (the
+   * P-frame), the datamosh shader warps `front` by the incoming motion and
+   * adds the motion-compensated residual into `back`, then they swap. Decay
+   * toward the incoming frame then blends over the result on every step.
    */
   private stepFeedback(layer: GpuLayer, stepTime: number, frameIdx: number, frameChanged: boolean): void {
     const s = layer.resource?.surfaces;
     if (!s) return;
 
-    const displace = frameChanged && this.config.motionDisplacement > 0;
-    const decay = this.config.feedbackDecay > 0;
-    if (!displace && !decay) return;
-
-    const { bounds: b, region } = s;
-    const mf = displace ? getGifMotionField(layer.spec.asset.gifData) ?? NO_MOTION : NO_MOTION;
     const strength = displacementStrength(this.config);
-    const blockPx = blockSizePx(this.config, this.width, this.design);
-    const cols = Math.max(1, Math.ceil((b.x1 - b.x0) / blockPx));
-    const rows = Math.max(1, Math.ceil((b.y1 - b.y0) / blockPx));
-
-    // `back` is cleared and every pixel is written exactly once (four strips
-    // around the bounds, then each block from its source), so source-over
-    // reproduces `front` bit-exactly wherever nothing moved.
-    const batch = this.copyBatch;
-    batch.begin(s.front, cols * rows + 4);
-    const local = (x: number, y: number, w: number, h: number, sx: number, sy: number) => {
-      if (w > 0 && h > 0) batch.push(x - region.x, y - region.y, w, h, sx - region.x, sy - region.y);
-    };
-    const rx1 = region.x + region.width;
-    const ry1 = region.y + region.height;
-    local(region.x, region.y, region.width, b.y0 - region.y, region.x, region.y);
-    local(region.x, b.y1, region.width, ry1 - b.y1, region.x, b.y1);
-    local(region.x, b.y0, b.x0 - region.x, b.y1 - b.y0, region.x, b.y0);
-    local(b.x1, b.y0, rx1 - b.x1, b.y1 - b.y0, b.x1, b.y0);
-
-    for (let br = 0; br < rows; br++) {
-      const py = b.y0 + br * blockPx;
-      const bh = Math.min(blockPx, b.y1 - py);
-      for (let bc = 0; bc < cols; bc++) {
-        const px = b.x0 + bc * blockPx;
-        const bw = Math.min(blockPx, b.x1 - px);
-        const src = displace ? blockShiftSource(b, mf, frameIdx, strength, px, py, bw, bh, region) : null;
-        local(px, py, bw, bh, src ? src.x : px, src ? src.y : py);
-      }
+    const residualGain = this.config.residualGain;
+    if (frameChanged && (strength > 0 || residualGain > 0)) {
+      const gif = layer.spec.asset.gifData;
+      const field = getGifMotionField(gif);
+      const hasMotion = field !== null && field.frameCount > frameIdx;
+      const frames = this.gifTextures(gif);
+      const n = frames.length;
+      this.datamosh.run(this.renderer, s.back, {
+        region: s.region,
+        bounds: s.bounds,
+        feedback: s.front,
+        motion: hasMotion ? this.motionTextures.get(gif, field, frameIdx) : this.motionTextures.zero,
+        motionCols: hasMotion ? field.cols : NO_MOTION.cols,
+        motionRows: hasMotion ? field.rows : NO_MOTION.rows,
+        strength,
+        // Frame f's motion is measured from frame f - 1 (wrapping), so the
+        // residual pairs it with that frame even when playback skips frames.
+        cur: frames[frameIdx] ?? null,
+        prev: n > 1 ? frames[(frameIdx - 1 + n) % n] ?? null : null,
+        residualGain
+      });
+      [s.front, s.back] = [s.back, s.front];
     }
-    batch.end();
 
-    this.passRoot.addChild(batch.mesh);
-    this.renderer.render({ container: this.passRoot, target: s.back, clear: true });
-    this.passRoot.removeChildren();
-    batch.mesh.texture = Texture.EMPTY;
-
-    // A separate pass rather than a second child, so the decay frame never
-    // shares a batch (and a cached bind group) with the feedback texture.
-    if (decay) this.renderFrameInto(s.back, layer.spec, stepTime, region.x, region.y, false, this.config.feedbackDecay * 0.18);
-
-    [s.front, s.back] = [s.back, s.front];
+    // A separate pass, so the decay frame never shares a batch (and a cached
+    // bind group) with the feedback texture.
+    if (this.config.feedbackDecay > 0) {
+      this.renderFrameInto(s.front, layer.spec, stepTime, s.region.x, s.region.y, false, this.config.feedbackDecay * 0.18);
+    }
   }
 
   // ----------------------------------------------------------------- scene

@@ -25,6 +25,7 @@ describe('normalizeGlitch', () => {
       blockSize: 19,
       motionDisplacement: 10,
       corruption: -1,
+      residualGain: 4,
       backgroundColor: 'invalid'
     });
     expect(cfg.spawnInterval).toBe(0.2);
@@ -32,6 +33,9 @@ describe('normalizeGlitch', () => {
     expect(cfg.blockSize).toBe(20);
     expect(cfg.motionDisplacement).toBe(3);
     expect(cfg.corruption).toBe(0);
+    expect(cfg.residualGain).toBe(1);
+    expect(normalizeGlitch({ residualGain: -0.5 }).residualGain).toBe(0);
+    expect(normalizeGlitch({ residualGain: Number.NaN }).residualGain).toBe(DEFAULT_GLITCH.residualGain);
     expect(cfg.backgroundColor).toBe(DEFAULT_GLITCH.backgroundColor);
   });
 });

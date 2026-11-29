@@ -162,6 +162,47 @@ out      = quantize8(clamp(warped + residualGain * residual, 0, 1))
 - Both GLSL and WGSL sources; follow the custom-filter conventions in
   `src/renderer/filters/`.
 
+**Status: done, behind `?glitch=gpu`.** `gpu/datamoshStep.ts` holds the
+shader (WGSL and GLSL ES 3.00) and a reusable region-sized quad mesh. Decay
+stays a separate pass after it, every step. Residual (`residualGain`, default
+0.6) is in the model, inspector, and round-trip tests; the CPU renderer
+ignores it. Notes and deviations:
+
+- **No hardware filtering.** Every read (motion cells, feedback, `cur`, `prev`)
+  is an exact texel fetch, and the shader computes the bilinear weights. The
+  feedback targets keep their `nearest` sampler. Results don't depend on a
+  backend's filtering precision: WebGPU and WebGL exports are bit-identical on
+  the same machine (checked at residual 0.6 and 1). Other GPUs may still differ
+  slightly.
+- **Explicit quantization.** The shader rounds to 1/255 before writing, and
+  clamps premultiplied RGB to alpha, because adding the residual can push it
+  above alpha.
+- **Motion data textures.** Vectors are 16-bit fixed point over
+  `MAX_MOTION_FRACTION`, split across two bytes of an `rgba8unorm` texel
+  (`motionPacking.ts`, unit-tested), with zero encoded exactly. The texture
+  uploads with `no-premultiply-alpha`, so the bytes survive. One 32×32 texture
+  per (GIF, frame), created lazily by `GlitchMotionTextures`. `pixiRenderer`
+  owns it, both glitch renderers share it, it is swept with GIF frame
+  textures, and it is destroyed on mode switch and `destroy()`. A 1×1 zero
+  texture stands in while analysis is pending.
+- **Which frame is `prev`.** `prev` is frame `f − 1` (wrapping), the frame the
+  motion field measures frame `f` against, not the last frame the layer
+  showed. At high GIF speeds the residual then stays consistent with the
+  vectors. The timeline hooks are unchanged.
+- **Off the GIF.** Motion is zero outside the rotated GIF quad, so the frozen
+  scene doesn't move there, and `cur`/`prev` read as transparent. Feedback
+  reads clamp to the region, as block shifts did.
+- **Bind groups.** The step shader binds textures only for the duration of its
+  pass and resets them to `Texture.EMPTY` afterwards. Its bind groups therefore
+  never hold a `front`/`back` texture that is later destroyed. Each texture
+  family has its own WGSL group, which stays within WebGPU's four groups:
+  0 globals; 1 uniforms + motion; 2 feedback; 3 cur + prev.
+- **Look.** At residual 0, the frozen scene now smears smoothly rather than
+  shifting in blocks. From about 0.5, the incoming GIF's moving edges and
+  colour bloom inside the dragged image before blocks recover. At 1, edges
+  get noisy and over-bright, so the default is 0.6. The block composite
+  (recovery, no corruption artifacts yet) is unchanged.
+
 ### 5. Recovery and corruption on the GPU
 
 - Each step, on the CPU, compute a per-layer block-state data texture
@@ -233,7 +274,8 @@ out      = quantize8(clamp(warped + residualGain * residual, 0, 1))
 
 ## Open questions
 
-1. Should the residual gain be a user control (proposed) or fixed?
+1. ~~Should the residual gain be a user control (proposed) or fixed?~~ A user
+   control (Residual), as of phase 4.
 2. Is the 8×8 quantization stretch goal worth pursuing if it costs frame rate?
 3. Should the Canvas 2D fallback be frozen at today's look, or keep receiving
    cheap improvements?

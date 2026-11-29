@@ -17,7 +17,7 @@ it('embeds and restores GIF Glitch sources and every control in V16', async () =
   });
   const glitch = normalizeGlitch({
     spawnInterval: 0.8, glitchDuration: 2.4, tileScale: 1.1, scaleVariation: 0.7, rotation: 12,
-    motionDisplacement: 2.1, blockSize: 32, corruption: 0.8, recoveryPattern: 'sweep', feedbackDecay: 0.3,
+    motionDisplacement: 2.1, blockSize: 32, corruption: 0.8, recoveryPattern: 'sweep', feedbackDecay: 0.3, residualGain: 0.35,
     gifSpeed: 1.5, shuffle: false, seed: 4242, backgroundColor: '#112233'
   });
   const gifData = { width: 100, height: 50, totalDurationMs: 1000, frames: [] };
@@ -43,6 +43,18 @@ it('opens V15 with an empty glitch library and defaults, ignoring stray glitch f
     ...{ glitchAssets: [{ id: 'x', name: 'x.gif', assetId: 'missing' }], glitch: { seed: 9 } } });
   expect(restored.glitchAssets).toEqual([]);
   expect(restored.glitch).toEqual(DEFAULT_GLITCH);
+});
+
+it('opens a V16 file saved before Residual existed with the default gain', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ blob: async () => new Blob(['gif'], { type: 'image/gif' }) }));
+  await saveProject();
+  const blob = vi.mocked(saveBlob).mock.calls.at(-1)![0];
+  const payload = JSON.parse(await blob.text());
+  expect(payload.version).toBe(16);
+  const { residualGain, ...older } = payload.glitch;
+  expect(residualGain).toBe(DEFAULT_GLITCH.residualGain);
+  const restored = restoreProjectDocument({ ...payload, glitch: { ...older, seed: 77 } });
+  expect(restored.glitch).toEqual({ ...DEFAULT_GLITCH, ...older, seed: 77, residualGain: DEFAULT_GLITCH.residualGain });
 });
 
 it('rejects duplicate glitch source ids', () => {

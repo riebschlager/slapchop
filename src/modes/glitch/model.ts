@@ -21,6 +21,11 @@ export interface GlitchConfig {
   corruption: number;
   recoveryPattern: GlitchRecoveryPattern;
   feedbackDecay: number;
+  /**
+   * Motion-compensated residual added on each GIF frame change (GPU renderer
+   * only): 0 is a pure warp of the frozen scene, 1 is codec-accurate.
+   */
+  residualGain: number;
   gifSpeed: number;
   shuffle: boolean;
   seed: number;
@@ -38,6 +43,7 @@ export const DEFAULT_GLITCH: GlitchConfig = {
   corruption: 0.45,
   recoveryPattern: 'clustered',
   feedbackDecay: 0.12,
+  residualGain: 0.6,
   gifSpeed: 1,
   shuffle: true,
   seed: 1,
@@ -65,6 +71,7 @@ export function normalizeGlitch(input: Partial<GlitchConfig> | null = {}): Glitc
     corruption: clamp(c.corruption, DEFAULT_GLITCH.corruption, 0, 1),
     recoveryPattern,
     feedbackDecay: clamp(c.feedbackDecay, DEFAULT_GLITCH.feedbackDecay, 0, 0.95),
+    residualGain: clamp(c.residualGain, DEFAULT_GLITCH.residualGain, 0, 1),
     gifSpeed: clamp(c.gifSpeed, DEFAULT_GLITCH.gifSpeed, 0, 4),
     shuffle: typeof c.shuffle === 'boolean' ? c.shuffle : DEFAULT_GLITCH.shuffle,
     seed: Math.round(clamp(c.seed, DEFAULT_GLITCH.seed, 0, 100000)),
