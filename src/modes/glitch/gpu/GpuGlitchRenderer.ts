@@ -2,7 +2,7 @@ import { Container, Matrix, RenderTexture, Sprite, Texture, type Renderer } from
 import type { CanvasSize } from '../../../lib/canvasSize';
 import { getGifFrameIndexAtTime } from '../../../lib/gifUtils';
 import type { GifData } from '../../../types';
-import { packBlockStates, planGlitchBlocks } from '../blockPlan';
+import { packBlockStates, planClock, planGlitchBlocks } from '../blockPlan';
 import {
   blockSizePx,
   displacementStrength,
@@ -20,9 +20,7 @@ import { createDataTexture } from './regionPass';
 import {
   getFrameIndex,
   GlitchTimeline,
-  glitchProgress,
   layerLocalTime,
-  SIM_FPS,
   TimelineHooks,
   TimelineLayer
 } from '../timeline';
@@ -47,6 +45,18 @@ interface LayerSurfaces {
   stateData: Uint8Array;
   stateCols: number;
   stateRows: number;
+  /**
+   * Change tracking, so the composite reruns only when an input changed. It
+   * is a pure function of these inputs, so skipping it leaves the same pixels.
+   */
+  /** GIF frame texture last drawn into `clean`. */
+  cleanFrame: Texture | null | undefined;
+  /** Bumped whenever `front` gets new content. */
+  feedbackVersion: number;
+  /** Inputs of the last composite: `feedbackVersion`, `clean`'s frame, and the packed states. */
+  compositedFeedback: number;
+  compositedClean: Texture | null | undefined;
+  compositedState: Uint8Array;
   node: Container;
   sprite: Sprite;
 }
@@ -57,6 +67,19 @@ interface GpuLayerResource {
 }
 
 type GpuLayer = TimelineLayer<GpuLayerResource>;
+
+/**
+ * Settled layers kept animating before the oldest bake into a still image.
+ * Settled layers draw as plain sprites, about 0.1 ms of GPU each at
+ * 1080×1920 on an Apple M-series chip (plan phase 7).
+ */
+const GPU_MAX_ACTIVE_LAYERS = 40;
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 /** 8 bits per channel; Pixi's default unorm format (bgra8 on WebGPU), never a float target. */
 function createTarget(width: number, height: number): RenderTexture {
@@ -103,7 +126,7 @@ export class GpuGlitchRenderer {
     private readonly gifTextures: (gif: GifData) => Texture[],
     private readonly motionTextures: GlitchMotionTextures
   ) {
-    this.timeline = new GlitchTimeline<GpuLayerResource>(live);
+    this.timeline = new GlitchTimeline<GpuLayerResource>(live, GPU_MAX_ACTIVE_LAYERS);
     this.hooks = {
       reset: () => this.clearTarget(this.baked),
       spawn: (layer, stepTime) => ({ surfaces: this.spawnSurfaces(layer.spec, stepTime) }),
@@ -194,7 +217,11 @@ export class GpuGlitchRenderer {
     this.passTransform.identity().translate(-region.x, -region.y);
     this.renderer.render({ container: this.scene, target: front, clear: true, transform: this.passTransform });
 
-    return { bounds, region, front, back, clean, composite, look, chroma, state, stateData, stateCols: 1, stateRows: 1, node, sprite };
+    return {
+      bounds, region, front, back, clean, composite, look, chroma, state, stateData, stateCols: 1, stateRows: 1,
+      cleanFrame: undefined, feedbackVersion: 0, compositedFeedback: -1, compositedClean: undefined, compositedState: new Uint8Array(0),
+      node, sprite
+    };
   }
 
   private releaseSurfaces(s: LayerSurfaces | null): void {
@@ -295,12 +322,14 @@ export class GpuGlitchRenderer {
         residualGain
       });
       [s.front, s.back] = [s.back, s.front];
+      s.feedbackVersion++;
     }
 
     // A separate pass, so the decay frame never shares a batch (and a cached
     // bind group) with the feedback texture.
     if (this.config.feedbackDecay > 0) {
       this.renderFrameInto(s.front, layer.spec, stepTime, s.region.x, s.region.y, false, this.config.feedbackDecay * 0.18);
+      s.feedbackVersion++;
     }
   }
 
@@ -347,7 +376,12 @@ export class GpuGlitchRenderer {
   private layoutGlitching(layer: GpuLayer, s: LayerSurfaces, simT: number): void {
     const spec = layer.spec;
     const b = s.bounds;
-    this.renderFrameInto(s.clean, spec, simT, b.x0, b.y0, true);
+    // GIFs change frame far less often than the display refreshes.
+    const cleanFrame = this.frameTexture(spec, simT);
+    if (cleanFrame !== s.cleanFrame) {
+      this.renderFrameInto(s.clean, spec, simT, b.x0, b.y0, true);
+      s.cleanFrame = cleanFrame;
+    }
 
     const blockPx = blockSizePx(this.config, this.width, this.design);
     // Pending analysis reads as no motion; the field is picked up as soon as it lands.
@@ -357,8 +391,7 @@ export class GpuGlitchRenderer {
       width: this.width,
       config: this.config,
       seed: spec.seed,
-      progress: glitchProgress(spec, simT, this.config),
-      tick: Math.floor(simT * SIM_FPS),
+      ...planClock(spec, simT, this.config),
       field: getGifMotionField(spec.asset.gifData) ?? NO_MOTION,
       frameIdx: getFrameIndex(spec.asset.gifData, layerLocalTime(spec, simT, this.config))
     });
@@ -373,6 +406,14 @@ export class GpuGlitchRenderer {
       s.stateRows = plan.rows;
     }
     packBlockStates(plan, s.stateData);
+    // Feedback changes at most once per simulation step and block decisions
+    // once per tick or recovery, so many display frames can reuse the last
+    // composite.
+    if (s.compositedFeedback === s.feedbackVersion && s.compositedClean === s.cleanFrame && sameBytes(s.compositedState, s.stateData)) return;
+    s.compositedFeedback = s.feedbackVersion;
+    s.compositedClean = s.cleanFrame;
+    if (s.compositedState.length !== s.stateData.length) s.compositedState = new Uint8Array(s.stateData.length);
+    s.compositedState.set(s.stateData);
     s.state.source.update();
 
     this.composite.run(this.renderer, s.composite, {

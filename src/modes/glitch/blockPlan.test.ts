@@ -14,6 +14,7 @@ import {
   EDGE_RIGHT,
   EDGE_UP,
   packBlockStates,
+  planClock,
   planGlitchBlocks,
   STATE_PARAM_ZERO
 } from './blockPlan';
@@ -155,5 +156,28 @@ describe('packBlockStates', () => {
     expect(texels[7 * 4]).toBe(BLOCK_SMEAR);
     expect(edges(7)).toBe(0);
     expect(edges(8)).toBe(0);
+  });
+});
+
+describe('planClock', () => {
+  const spec = { spawnTime: 1.5 } as Parameters<typeof planClock>[0];
+  const config = normalizeGlitch({ glitchDuration: 2 });
+
+  it('takes progress at the simulation tick, so decisions hold between ticks', () => {
+    const a = planClock(spec, 2.0 + 0.001, config);
+    const b = planClock(spec, 2.0 + 0.03, config);
+    expect(a).toEqual(b);
+    expect(a).toEqual({ tick: 60, progress: 0.25 });
+    expect(planClock(spec, 2.0 + 1 / 30 + 0.001, config).tick).toBe(61);
+  });
+
+  it('matches continuous progress at whole steps, as exports sample them', () => {
+    // frame / 30 · 30 floors one step low at some frames (123, 245–247, …);
+    // spawn each sample 1 s earlier so its progress sits mid-glitch.
+    for (let frame = 30; frame < 3000; frame++) {
+      const t = frame / 30;
+      const mid = { spawnTime: t - 1 } as Parameters<typeof planClock>[0];
+      expect(planClock(mid, t, config).progress).toBeCloseTo(0.5, 12);
+    }
   });
 });

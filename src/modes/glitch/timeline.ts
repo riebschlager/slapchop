@@ -83,7 +83,15 @@ export class GlitchTimeline<R> {
   private structureKey = '';
   private assetsRef: readonly GlitchAsset[] = [];
 
-  constructor(private readonly live = false) {}
+  /**
+   * `maxActiveLayers` caps settled layers kept animating; older ones bake into
+   * a still image. It is a per-renderer cost budget, not a shared decision:
+   * which layers spawn, where and when stays identical across renderers.
+   */
+  constructor(
+    private readonly live = false,
+    private readonly maxActiveLayers = MAX_ACTIVE_LAYERS
+  ) {}
 
   /** Simulation time for a timeline time, after the last `advance`. */
   simTime(t: number): number {
@@ -213,7 +221,7 @@ export class GlitchTimeline<R> {
       }
 
       // Bake oldest settled layers to keep memory and draw calls bounded.
-      while (this.layers.length > MAX_ACTIVE_LAYERS && this.layers[0].settled) {
+      while (this.layers.length > this.maxActiveLayers && this.layers[0].settled) {
         hooks.bake(this.layers.shift()!, stepTime);
       }
 

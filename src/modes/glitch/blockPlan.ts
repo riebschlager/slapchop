@@ -1,8 +1,9 @@
 import { blockRecoveryThreshold, RECOVERY_FRONTIER } from './blocks';
 import { MAX_SMEAR_BLOCKS, pickBlockCorruption } from './corruption';
 import { type LayerBounds, motionCellAt } from './layout';
-import type { GlitchConfig } from './model';
+import type { GlitchConfig, GlitchLayerSpec } from './model';
 import type { GifMotionField } from './motionField';
+import { glitchProgress, SIM_FPS } from './timeline';
 
 /**
  * Per-macroblock composite decisions for one glitching layer at one moment,
@@ -58,6 +59,24 @@ export interface BlockPlanInput {
   field: GifMotionField;
   /** The incoming GIF frame shown now. */
   frameIdx: number;
+}
+
+/**
+ * Simulation tick and glitch progress for a layer's block decisions at
+ * simulation time `simT`. Progress is taken at the start of the current
+ * simulation step, not at `simT`: decisions then change at most once per
+ * step, like feedback, rather than on every display frame, so renderers can
+ * reuse a composite between steps.
+ *
+ * The step is rounded like the timeline's (with a 1e-6 tolerance), so an
+ * export frame at a whole step uses exactly its own progress even when
+ * `simT · SIM_FPS` lands a hair below the integer. `tick`, which paces
+ * artifact re-rolls, keeps its original plain floor so artifacts are
+ * unchanged.
+ */
+export function planClock(spec: GlitchLayerSpec, simT: number, config: GlitchConfig): { tick: number; progress: number } {
+  const step = Math.floor(simT * SIM_FPS + 1e-6);
+  return { tick: Math.floor(simT * SIM_FPS), progress: glitchProgress(spec, step / SIM_FPS, config) };
 }
 
 export function planGlitchBlocks(input: BlockPlanInput): BlockPlan {

@@ -309,6 +309,60 @@ them. Notes and deviations:
   resize, and `destroy()`. (Implemented in phase 3 and checked by counting
   Pixi's managed render targets in the headless smoke test; keep that check.)
 
+**Status: done, behind `?glitch=gpu`.** Measured on this Mac (Apple
+M-series) in headless Chrome at 1080×1920 (the live canvas renders at design
+resolution). GPU time comes from WebGPU timestamp queries around every render
+pass, and from an `EXT_disjoint_timer_query_webgl2` query around each
+animation frame on WebGL. The WebGL timer brackets the whole frame, idle gaps
+included, so treat it as an upper bound.
+
+| Scenario | WebGPU GPU ms, median / p95 / max | WebGL GPU ms, median / p95 / max |
+|---|---|---|
+| Defaults (about 1 glitching, about 11 layers) | 2.9 / 4.7 / 7.0 before | 2.2 / 4.2 / 10.1 before |
+| 3–4 concurrent (glitch-in 5 s), before | 3.4 / 6.5 / 10.4 | 4.1 / 9.3 / 17.4 |
+| 3–4 concurrent, after | 2.5 / 5.2 / 8.8 | 3.0 / 7.6 / 18.1 |
+| 40 settled layers, 1 glitching (bake cap 40) | 3.2 / 5.5 / 7.3 | 3.7 / 7.1 / 11.5 |
+| Worst: 40 layers + 4 concurrent (0.4 s spawns) | 4.2 / 6.8 / 9.9 | 5.1 / 10.5 / 16.7 |
+
+No run dropped a frame (every frame gap is 16.7 ms). The median meets the
+8 ms budget everywhere and p95 everywhere except WebGL's worst case.
+Single-frame peaks, when several layers step on the same frame, can exceed it.
+
+- **Change-driven composite.** `clean` is redrawn only when the GIF frame
+  changes. The three composite passes are skipped when the packed block
+  states, the feedback version, and `clean`'s frame all match the last
+  composite. They are a pure function of those inputs, so the pixels are
+  identical: exports are unchanged.
+- **Block decisions at simulation steps.** `planClock` takes recovery
+  progress at the start of the current step (rounded like the timeline's
+  steps), not at the display time. Before this, a block recovered on almost
+  every display frame and the skip never fired. Now it fires on about a
+  quarter of frames: what remains is mostly GIF frame changes, which aren't
+  step-aligned. Export frames sample whole steps, so CPU and GPU exports are
+  bit-identical to before.
+- **Per-renderer bake cap.** `GlitchTimeline` takes the cap as an option. The
+  GPU uses 40 (about 0.1 ms of GPU per settled layer), and the CPU fallback
+  keeps 14, because its main-thread composite grows with layer count. The
+  decision record doesn't list the bake cap among the structural decisions
+  the renderers share: spawns, placement, and timing stay identical.
+- **Occlusion skipping not done.** The test GIFs, like most stickers, are
+  cut-outs with transparency, so a later layer rarely covers an earlier one
+  fully.
+- **Shader warm-up not added.** The 467 ms first-run hitch from phase 6 did
+  not reproduce, even with Chrome's shader caches disabled. The OS Metal
+  cache likely still served it. A first launch on a clean machine is still
+  unverified.
+- **Leak checks** now include three aspect round trips (resize). Counts
+  return to baseline after resize, mode switch, removal, and Clear on both
+  backends.
+- **CPU determinism fix** (separate commit). The CPU renderer's bleed
+  artifact read up to half a block outside a layer's bounds in a scratch
+  canvas that was cleared only inside the bounds. Exports depended on what
+  earlier layers or a previous export had drawn there: two identical CPU
+  exports differed in 23 of 300 frames with fast spawns, back to at least
+  phase 3. The scratch canvas is now cleared in full, so out-of-bounds reads
+  are transparent, as on the GPU.
+
 ### 8. Fallback UX and docs
 
 - When `getActiveRendererName()` is `canvas2d` in GIF Glitch, the inspector

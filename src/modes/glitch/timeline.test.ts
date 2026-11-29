@@ -159,6 +159,22 @@ describe('GlitchTimeline (export)', () => {
     expect(tl.layers.length).toBeLessThanOrEqual(MAX_ACTIVE_LAYERS + 1);
     expect(tl.layers[0].spec.index).toBe(baked.at(-1)! + 1);
   });
+
+  it('takes a per-renderer bake cap without changing which layers spawn or when', () => {
+    const cfg = config({ spawnInterval: 0.25, glitchDuration: 0.2 });
+    const run = (cap?: number) => {
+      const rec = recorder();
+      const tl = rec.attach(new GlitchTimeline<number>(false, cap));
+      tl.advance(10, [asset('a'), asset('b')], cfg, design, rec.hooks);
+      return { tl, spawned: rec.of('spawn').map(e => e.index), baked: rec.of('bake').length };
+    };
+    const small = run();
+    const large = run(40);
+    expect(large.spawned).toEqual(small.spawned);
+    expect(large.tl.layers.length).toBeGreaterThan(MAX_ACTIVE_LAYERS + 1);
+    expect(large.tl.layers.length).toBeLessThanOrEqual(41);
+    expect(large.baked).toBeLessThan(small.baked);
+  });
 });
 
 describe('GlitchTimeline (live)', () => {

@@ -1,7 +1,7 @@
 import type { CanvasSize } from '../../lib/canvasSize';
 import { getGifFrameAtTime } from '../../lib/gifUtils';
 import type { GlitchAsset, GlitchConfig, GlitchLayerSpec } from './model';
-import { BLOCK_BLEED, BLOCK_CLEAN, BLOCK_OUTSIDE, BLOCK_PIXELATE, BLOCK_SMEAR, BLOCK_STALE, planGlitchBlocks } from './blockPlan';
+import { BLOCK_BLEED, BLOCK_CLEAN, BLOCK_OUTSIDE, BLOCK_PIXELATE, BLOCK_SMEAR, BLOCK_STALE, planClock, planGlitchBlocks } from './blockPlan';
 import {
   blockShiftSource,
   blockSizePx,
@@ -13,9 +13,7 @@ import { getGifMotionField, NO_MOTION, prewarmGlitchMotion } from './motionField
 import {
   getFrameIndex,
   GlitchTimeline,
-  glitchProgress,
   layerLocalTime,
-  SIM_FPS,
   TimelineHooks,
   TimelineLayer
 } from './timeline';
@@ -191,7 +189,6 @@ export class CpuGlitchRenderer {
     const spec = layer.spec;
     const b = this.layerBounds(spec);
     if (!b) return;
-    const progress = glitchProgress(spec, simT, this.config);
     const rw = b.x1 - b.x0;
     const rh = b.y1 - b.y0;
 
@@ -207,8 +204,7 @@ export class CpuGlitchRenderer {
       width: this.width,
       config: this.config,
       seed: spec.seed,
-      progress,
-      tick: Math.floor(simT * SIM_FPS),
+      ...planClock(spec, simT, this.config),
       field: getGifMotionField(spec.asset.gifData) ?? NO_MOTION,
       frameIdx: getFrameIndex(spec.asset.gifData, layerLocalTime(spec, simT, this.config))
     });
