@@ -189,11 +189,12 @@ export class CpuGlitchRenderer {
     const spec = layer.spec;
     const b = this.layerBounds(spec);
     if (!b) return;
-    const rw = b.x1 - b.x0;
-    const rh = b.y1 - b.y0;
 
-    // Render the incoming live GIF frame into layerTempCanvas in the same rect.
-    tempCtx.clearRect(b.x0, b.y0, rw, rh);
+    // Render the incoming live GIF frame into layerTempCanvas. Clear all of
+    // it: bleed blocks read up to half a block outside the bounds, which must
+    // be empty rather than whatever an earlier layer or export left there, or
+    // exports stop being a function of (time, document).
+    tempCtx.clearRect(0, 0, this.width, this.height);
     this.drawLayerFrame(tempCtx, spec, simT);
 
     const blockPx = this.blockSizePx();
