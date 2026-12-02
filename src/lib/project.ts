@@ -243,6 +243,11 @@ interface ProjectFileV16 extends Omit<ProjectFileV15, 'version'> {
   glitch: GlitchConfig;
 }
 
+// V17 adds GIF Rings' Z stacking inversion; V16 builds would drop it silently.
+interface ProjectFileV17 extends Omit<ProjectFileV16, 'version'> {
+  version: 17;
+}
+
 const APP_MODES: Record<AppMode, true> = {
   symmetry: true,
   polygon: true,
@@ -268,7 +273,7 @@ export function restoreProjectAppMode(payload: { version: number; appMode?: unkn
   return typeof mode === 'string' && Object.hasOwn(APP_MODES, mode) ? mode as AppMode : null;
 }
 
-type ProjectFile = ProjectFileV1 | ProjectFileV2 | ProjectFileV3 | ProjectFileV4 | ProjectFileV5 | ProjectFileV6 | ProjectFileV7 | ProjectFileV8 | ProjectFileV9 | ProjectFileV10 | ProjectFileV11 | ProjectFileV12 | ProjectFileV13 | ProjectFileV14 | ProjectFileV15 | ProjectFileV16;
+type ProjectFile = ProjectFileV1 | ProjectFileV2 | ProjectFileV3 | ProjectFileV4 | ProjectFileV5 | ProjectFileV6 | ProjectFileV7 | ProjectFileV8 | ProjectFileV9 | ProjectFileV10 | ProjectFileV11 | ProjectFileV12 | ProjectFileV13 | ProjectFileV14 | ProjectFileV15 | ProjectFileV16 | ProjectFileV17;
 type MaterializedAsset = { src: string; gifData?: Layer['gifData'] };
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -408,9 +413,9 @@ export async function saveProject(): Promise<void> {
     }))),
     strokes: doc.paint?.strokes ?? []
   };
-  const payload: ProjectFileV16 = {
+  const payload: ProjectFileV17 = {
     app: 'slapchop',
-    version: 16,
+    version: 17,
     paint,
     gridAssets,
     grid: doc.grid,
@@ -447,7 +452,7 @@ export async function saveProject(): Promise<void> {
 
 export async function openProject(file: File): Promise<void> {
   const payload = JSON.parse(await file.text()) as ProjectFile;
-  if (payload.app !== 'slapchop' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(payload.version)) {
+  if (payload.app !== 'slapchop' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].includes(payload.version)) {
     throw new Error('Not a recognized slapchop project file.');
   }
 

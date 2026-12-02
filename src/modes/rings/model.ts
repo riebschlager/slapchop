@@ -72,6 +72,7 @@ export interface RingsConfig {
   curveY: number;
   ringAspect: number;
   taper: number;
+  invertZ: boolean;
   gifSpeed: number;
   ringPhase: number;
   shuffle: boolean;
@@ -84,7 +85,7 @@ export const DEFAULT_RINGS: RingsConfig = {
   speed: 900, gifsPerRing: 12, ringCount: 24, radius: 850, spacing: 700,
   gifSize: 320, sizeMotion: DEFAULT_RINGS_SIZE_MOTION, positionNoise: DEFAULT_RINGS_POSITION_NOISE, twist: 8, rotationSpeed: 6, radialOrientation: false, gifRotation: 0,
   fov: 74, cameraX: 0, cameraY: 0, cameraPitch: 0, cameraYaw: 0, cameraRoll: 0,
-  vanishingX: 0, vanishingY: 0, curveX: 0, curveY: 0, ringAspect: 1, taper: 0,
+  vanishingX: 0, vanishingY: 0, curveX: 0, curveY: 0, ringAspect: 1, taper: 0, invertZ: false,
   gifSpeed: 1, ringPhase: 0, shuffle: false, seed: 1,
   fog: 0.00015, backgroundColor: '#03040a'
 };
@@ -147,7 +148,7 @@ export function normalizeRings(input: Partial<RingsConfig> = {}): RingsConfig {
     }
   }
   for (const key of ['gifsPerRing', 'ringCount', 'seed'] as const) result[key] = Math.round(result[key]);
-  for (const key of ['shuffle', 'radialOrientation'] as const) {
+  for (const key of ['shuffle', 'radialOrientation', 'invertZ'] as const) {
     if (typeof input[key] === 'boolean') result[key] = input[key];
   }
   result.sizeMotion = normalizeSizeMotion(input.sizeMotion);
@@ -251,7 +252,12 @@ export function resolveRings(assets: RingsAsset[], input: RingsConfig, t: number
   const cosR = Math.cos(roll), sinR = Math.sin(roll);
   const gifRotation = radians(c.gifRotation);
   const sprites: RingSprite[] = [];
-  for (let row = c.ringCount - 1; row >= 0; row--) {
+  // Default draws far-to-near so closer rings overlap distant ones; inverting
+  // reverses ring order so smaller inner rings sit on top of larger outer rings.
+  const startRow = c.invertZ ? 0 : c.ringCount - 1;
+  const endRow = c.invertZ ? c.ringCount : -1;
+  const stepRow = c.invertZ ? 1 : -1;
+  for (let row = startRow; row !== endRow; row += stepRow) {
     const ringIndex = first + row;
     const depth = ringIndex * c.spacing - travel;
     if (depth < 1) continue;

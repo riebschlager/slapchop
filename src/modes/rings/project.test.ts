@@ -28,4 +28,13 @@ describe('GIF Rings project compatibility', () => {
   it('reports missing embedded sources', () => {
     expect(() => restoreProjectDocument(base)).toThrow('GIF Rings source “a.png” is missing');
   });
+  it('defaults invertZ to false when opening a pre-V17 ring config without it', () => {
+    const legacyRings = { ...base.rings } as Record<string, unknown>;
+    delete legacyRings.invertZ;
+    const doc = restoreProjectDocument(
+      JSON.parse(JSON.stringify({ ...base, version: 16, canvasAspect: '9:16', gridAssets: [], grid: {}, glitchAssets: [], glitch: {}, paint: { version: 1, assets: [], strokes: [] }, rings: legacyRings })),
+      new Map([['a', { src: 'blob:a' }]])
+    );
+    expect(doc.rings.invertZ).toBe(false);
+  });
 });

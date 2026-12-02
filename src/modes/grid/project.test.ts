@@ -22,7 +22,7 @@ it.each(['organic', 'directional', 'ripple'] as const)('embeds and restores GIF 
   await saveProject();
   const blob = vi.mocked(saveBlob).mock.calls.at(-1)![0];
   const payload = JSON.parse(await blob.text());
-  expect(payload.version).toBe(16);
+  expect(payload.version).toBe(17);
   expect(payload.gridAssets[0].src).toBeUndefined();
   const id = payload.gridAssets[0].assetId;
   expect(payload.assets[id].dataUrl).toBe('data:image/gif;base64,Z2lm');

@@ -166,6 +166,14 @@ export default function RingsInspector() {
           onDragEnd={resumeHistory}
           onChange={(curveX, curveY) => update({ curveX, curveY })}
         />
+        <div className="flex items-center justify-between text-[11px] text-ui-text-muted">
+          Invert Z stacking
+          <Toggle
+            checked={config.invertZ}
+            onChange={invertZ => update({ invertZ })}
+            title="Draw smaller distant rings on top of larger closer rings"
+          />
+        </div>
       </ControlSection>
 
       <ControlSection sectionKey="Flight & Twist" title={<SectionTitle icon={Route}>Flight &amp; Twist</SectionTitle>}>

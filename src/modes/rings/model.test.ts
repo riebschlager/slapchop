@@ -224,4 +224,28 @@ describe('tunnel geometry and vanishing point', () => {
     const turnedAround = resolveRings(assets, { ...still, cameraYaw: 180 }, 0);
     expect(turnedAround).toHaveLength(0);
   });
+
+  it('inverts Z stacking order so smaller inner rings sit on top of larger outer rings', () => {
+    const config = { ...still, ringCount: 4, gifsPerRing: 2 };
+    const normal = resolveRings(assets, config, 0);
+    const inverted = resolveRings(assets, { ...config, invertZ: true }, 0);
+    expect(normal[0].ringIndex).toBe(4);
+    expect(normal[normal.length - 1].ringIndex).toBe(1);
+    expect(inverted[0].ringIndex).toBe(1);
+    expect(inverted[inverted.length - 1].ringIndex).toBe(4);
+    // Smaller distant rings come last (on top) and larger near rings come first (behind).
+    expect(inverted[0].width).toBeGreaterThan(inverted[inverted.length - 1].width);
+    // Per-ring card geometry and properties stay identical; only ring stacking reverses.
+    for (const ringIndex of [1, 2, 3, 4]) {
+      expect(inverted.filter(s => s.ringIndex === ringIndex)).toEqual(normal.filter(s => s.ringIndex === ringIndex));
+    }
+  });
+
+  it('defaults invertZ to false for legacy configs and preserves valid booleans', () => {
+    const legacy: Partial<RingsConfig> = { ...DEFAULT_RINGS };
+    delete legacy.invertZ;
+    expect(normalizeRings(legacy).invertZ).toBe(false);
+    expect(normalizeRings({ invertZ: true }).invertZ).toBe(true);
+    expect(normalizeRings({ invertZ: 'yes' as unknown as boolean }).invertZ).toBe(false);
+  });
 });

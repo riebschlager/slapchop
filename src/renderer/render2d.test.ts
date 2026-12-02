@@ -249,3 +249,32 @@ it.each(['directional', 'ripple'] as const)('maps GIFs to shared triangles deter
   expect(renderTrace(renderState, 0)).toEqual(first);
   expect(renderTrace(renderState, 2)).not.toEqual(first);
 });
+
+it('draws GIF Rings from far-to-near by default and reverses to near-to-far when invertZ is enabled', () => {
+  const baseState = state('rings');
+  baseState.ringsAssets = [{
+    id: 'ring-gif',
+    name: 'square.gif',
+    src: '',
+    width: 100,
+    height: 100,
+    gifData: {
+      width: 100,
+      height: 100,
+      totalDurationMs: 1000,
+      frames: [{ image: {} as CanvasImageSource, delayMs: 1000, startTimeMs: 0, endTimeMs: 1000 }]
+    }
+  }];
+  const drawWidths = (invertZ: boolean) => renderTrace({
+    ...baseState,
+    rings: { ...DEFAULT_RINGS, ringCount: 4, gifsPerRing: 1, speed: 0, invertZ }
+  }, 0)
+    .filter(entry => entry.startsWith('drawImage:'))
+    .map(entry => (JSON.parse(entry.slice('drawImage:'.length)) as [unknown, number, number, number, number])[3]);
+
+  const normal = drawWidths(false);
+  const inverted = drawWidths(true);
+  expect(normal).toHaveLength(4);
+  expect(normal[0]).toBeLessThan(normal[normal.length - 1]);
+  expect(inverted).toEqual([...normal].reverse());
+});
