@@ -64,5 +64,8 @@
   },
   "allowScripts": {
     "esbuild@0.25.12": true
+  },
+  "volta": {
+    "node": "22.23.5"
   }
 }
