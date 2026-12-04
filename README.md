@@ -176,7 +176,7 @@ for the product decision and incremental architecture direction.
   ring repeats one source with its original aspect ratio. Choose GIFs per ring,
   speed (including reverse), radius, spacing, size, twist, rotation, radial
   orientation, a GIF rotation offset, inverted Z stacking (so smaller inner
-  rings draw on top of larger outer rings), camera offsets/roll/FOV, playback speed/phase, shuffle, and depth
+  rings draw on top of larger outer rings), tunnel curve, camera offsets/pitch/yaw/roll/roll speed/vanishing point/FOV (with Sine and Noise modulators for curve, camera offset, vanishing point, and camera rotation), playback speed/phase, shuffle, and depth
   fog. Animate GIF size with a Size Sweep between a from/to range at a set
   speed (Ring Spread makes the wave travel down the corridor) and/or per-GIF
   Size Noise with amplitude and period controls. Position Noise jitters each
@@ -407,6 +407,11 @@ settings, and older builds refuse V16 files.
 Format version 17 adds GIF Rings' Z stacking inversion. It is otherwise
 identical to V16; earlier files open with standard far-to-near stacking, and
 older builds refuse V17 files rather than silently dropping the flag.
+
+Format version 18 adds GIF Rings' animated tunnel curve, camera offset,
+vanishing point, and camera rotation modulators plus continuous Roll Speed. It
+is otherwise identical to V17; earlier files open with those animations
+disabled, and older builds refuse V18 files rather than silently dropping them.
 
 Projects also record the mode that was active when saved, and opening one
 switches to that mode. The field is optional: files saved before it existed

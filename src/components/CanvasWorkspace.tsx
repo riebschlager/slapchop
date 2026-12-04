@@ -1204,12 +1204,18 @@ export default function CanvasWorkspace({ canvasRef }: { canvasRef: RefObject<HT
           const ry = rings.vanishingX * Math.sin(roll) + rings.vanishingY * Math.cos(roll);
           const left = (design.width / 2 + rx) * scale;
           const top = (design.height / 2 + ry) * scale;
+          const isVanishingAnimated = (rings.motionVanishingX && rings.motionVanishingX.type !== 'none')
+            || (rings.motionVanishingY && rings.motionVanishingY.type !== 'none')
+            || rings.cameraRollSpeed !== 0
+            || (rings.motionCameraRoll && rings.motionCameraRoll.type !== 'none');
           return (
             <div className="pointer-events-none absolute inset-0 z-10">
               <button
                 type="button"
-                aria-label="Vanishing point handle"
-                title="Drag to aim vanishing point · Double-click to center"
+                aria-label={isVanishingAnimated ? 'Base vanishing point handle' : 'Vanishing point handle'}
+                title={isVanishingAnimated
+                  ? 'Drag to aim base vanishing point · Double-click to center'
+                  : 'Drag to aim vanishing point · Double-click to center'}
                 onMouseDown={(e) => {
                   if (e.button !== 0) return;
                   e.stopPropagation();

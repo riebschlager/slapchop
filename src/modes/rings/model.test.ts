@@ -182,7 +182,7 @@ describe('tunnel geometry and vanishing point', () => {
 
   it('curves distant rings more strongly than near rings via curveX and curveY', () => {
     const base = resolveRings(assets, still, 0);
-    const curved = resolveRings(assets, { ...still, curveX: 400, curveY: -200 }, 0);
+    const curved = resolveRings(assets, { ...still, curveX: 40, curveY: -20 }, 0);
     const nearDelta = Math.abs(curved[curved.length - 1].x - base[base.length - 1].x);
     const farDelta = Math.abs(curved[0].x - base[0].x);
     expect(farDelta).toBeGreaterThan(nearDelta);
@@ -211,7 +211,7 @@ describe('tunnel geometry and vanishing point', () => {
       vanishingX: 0, vanishingY: 0, curveX: 0, curveY: 0, ringAspect: 1, taper: 0, cameraPitch: 0, cameraYaw: 0
     });
     expect(normalizeRings({ vanishingX: 5000, curveY: -5000, ringAspect: 0, taper: 10, cameraPitch: 200, cameraYaw: -360 })).toMatchObject({
-      vanishingX: 1600, curveY: -1200, ringAspect: 0.25, taper: 1.5, cameraPitch: 90, cameraYaw: -180
+      vanishingX: 1600, curveY: -120, ringAspect: 0.25, taper: 1.5, cameraPitch: 90, cameraYaw: -180
     });
   });
 
@@ -247,5 +247,91 @@ describe('tunnel geometry and vanishing point', () => {
     expect(normalizeRings(legacy).invertZ).toBe(false);
     expect(normalizeRings({ invertZ: true }).invertZ).toBe(true);
     expect(normalizeRings({ invertZ: 'yes' as unknown as boolean }).invertZ).toBe(false);
+  });
+});
+
+describe('animated curve, camera, and vanishing point', () => {
+  const still = { ...DEFAULT_RINGS, speed: 0, rotationSpeed: 0, twist: 0, cameraRoll: 0, gifSpeed: 0 };
+
+  it('animates tunnel curve over time and allows wave peaks past the static slider stop', () => {
+    const zero = resolveRings(assets, { ...still, curveX: 0, curveY: 0 }, 0.25);
+    const base = resolveRings(assets, { ...still, curveX: 100 }, 0.25);
+    const at60 = resolveRings(assets, { ...still, curveX: 60 }, 0.25);
+    const animated = resolveRings(assets, {
+      ...still,
+      curveX: 100,
+      motionCurveX: { type: 'sine', speed: 1, amplitude: 60, phase: 0 },
+      motionCurveY: { type: 'sine', speed: 1, amplitude: 40, phase: Math.PI / 2 }
+    }, 0.25);
+    // At t=0.25: sin(0.25*2π)=1 -> curveX=160 (past 120), cos=0 -> curveY=0.
+    expect(animated[0].x - zero[0].x).toBeCloseTo((base[0].x - zero[0].x) + (at60[0].x - zero[0].x));
+    expect(animated[0].y).toBeCloseTo(base[0].y);
+  });
+
+  it('animates camera offset and vanishing point deterministically', () => {
+    const camConfig = {
+      ...still,
+      motionCameraX: { type: 'sine' as const, speed: 1, amplitude: 200, phase: 0 },
+      motionCameraY: { type: 'noise' as const, speed: 1, amplitude: 150, phase: 0.5 }
+    };
+    const atQuarter = resolveRings(assets, camConfig, 0.25);
+    const staticShifted = resolveRings(assets, { ...still, cameraX: 200 }, 0.25);
+    expect(atQuarter[0].x).toBeCloseTo(staticShifted[0].x);
+    expect(atQuarter[0].y).not.toBeCloseTo(staticShifted[0].y);
+    expect(resolveRings(assets, camConfig, 0.25)).toEqual(atQuarter);
+
+    const vanishConfig = {
+      ...still,
+      vanishingX: 50,
+      motionVanishingX: { type: 'sine' as const, speed: 1, amplitude: 120, phase: 0 },
+      motionVanishingY: { type: 'sine' as const, speed: 1, amplitude: 80, phase: Math.PI / 2 }
+    };
+    const v0 = resolveRings(assets, vanishConfig, 0);
+    const vStatic = resolveRings(assets, { ...still, vanishingX: 50, vanishingY: 80 }, 0);
+    expect(v0[0].x).toBeCloseTo(vStatic[0].x);
+    expect(v0[0].y).toBeCloseTo(vStatic[0].y);
+  });
+
+  it('animates camera pitch, yaw, roll, and continuous roll speed with safe pitch/yaw clamping', () => {
+    const pitched = resolveRings(assets, {
+      ...still,
+      cameraPitch: 70,
+      motionCameraPitch: { type: 'sine', speed: 1, amplitude: 40, phase: 0 }
+    }, 0.25);
+    // 70 + 40 = 110 should clamp to 90° rather than flipping upside down.
+    expect(pitched).toEqual(resolveRings(assets, { ...still, cameraPitch: 90 }, 0.25));
+
+    const yawed = resolveRings(assets, {
+      ...still,
+      motionCameraYaw: { type: 'sine', speed: 1, amplitude: 30, phase: 0 }
+    }, 0.25);
+    expect(yawed).toEqual(resolveRings(assets, { ...still, cameraYaw: 30 }, 0.25));
+
+    const rolled = resolveRings(assets, {
+      ...still,
+      cameraRoll: 15,
+      cameraRollSpeed: 90,
+      motionCameraRoll: { type: 'sine', speed: 1, amplitude: 30, phase: 0 }
+    }, 0.25);
+    // 15 + 90 * 0.25 + 30 = 67.5°
+    expect(rolled).toEqual(resolveRings(assets, { ...still, cameraRoll: 67.5 }, 0.25));
+  });
+
+  it('defaults and validates persisted motion configs and cameraRollSpeed', () => {
+    const legacy: Partial<RingsConfig> = { ...DEFAULT_RINGS };
+    delete (legacy as Record<string, unknown>).cameraRollSpeed;
+    expect(normalizeRings(legacy).cameraRollSpeed).toBe(0);
+    expect(normalizeRings({ cameraRollSpeed: 999 }).cameraRollSpeed).toBe(90);
+
+    const normalized = normalizeRings({
+      motionCurveX: { type: 'none', speed: 1, amplitude: 50, phase: 0 },
+      motionCameraPitch: { type: 'sine', speed: 99, amplitude: 500, phase: NaN },
+      motionCameraRoll: { type: 'noise', speed: -2, amplitude: 100, phase: 1.2 },
+      motionVanishingX: { type: 'bogus' as unknown as 'sine', speed: 1, amplitude: 10, phase: 0 }
+    });
+    expect(normalized.motionCurveX).toBeUndefined();
+    expect(normalized.motionVanishingX).toBeUndefined();
+    expect(normalized.motionCameraPitch).toEqual({ type: 'sine', speed: 10, amplitude: 45, phase: 0 });
+    expect(normalized.motionCameraRoll).toEqual({ type: 'noise', speed: 0, amplitude: 100, phase: 1.2 });
   });
 });

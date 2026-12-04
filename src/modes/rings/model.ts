@@ -1,5 +1,6 @@
-import type { GifData } from '../../types';
+import type { GifData, MotionConfig, MotionType } from '../../types';
 import { REFERENCE_HALF_HEIGHT } from '../../lib/canvasSize';
+import { applyMotion } from '../../lib/motion';
 
 export interface RingsAsset {
   id: string;
@@ -66,10 +67,20 @@ export interface RingsConfig {
   cameraPitch: number;
   cameraYaw: number;
   cameraRoll: number;
+  cameraRollSpeed: number;
   vanishingX: number;
   vanishingY: number;
   curveX: number;
   curveY: number;
+  motionCurveX?: MotionConfig;
+  motionCurveY?: MotionConfig;
+  motionCameraX?: MotionConfig;
+  motionCameraY?: MotionConfig;
+  motionVanishingX?: MotionConfig;
+  motionVanishingY?: MotionConfig;
+  motionCameraPitch?: MotionConfig;
+  motionCameraYaw?: MotionConfig;
+  motionCameraRoll?: MotionConfig;
   ringAspect: number;
   taper: number;
   invertZ: boolean;
@@ -84,7 +95,7 @@ export interface RingsConfig {
 export const DEFAULT_RINGS: RingsConfig = {
   speed: 900, gifsPerRing: 12, ringCount: 24, radius: 850, spacing: 700,
   gifSize: 320, sizeMotion: DEFAULT_RINGS_SIZE_MOTION, positionNoise: DEFAULT_RINGS_POSITION_NOISE, twist: 8, rotationSpeed: 6, radialOrientation: false, gifRotation: 0,
-  fov: 74, cameraX: 0, cameraY: 0, cameraPitch: 0, cameraYaw: 0, cameraRoll: 0,
+  fov: 74, cameraX: 0, cameraY: 0, cameraPitch: 0, cameraYaw: 0, cameraRoll: 0, cameraRollSpeed: 0,
   vanishingX: 0, vanishingY: 0, curveX: 0, curveY: 0, ringAspect: 1, taper: 0, invertZ: false,
   gifSpeed: 1, ringPhase: 0, shuffle: false, seed: 1,
   fog: 0.00015, backgroundColor: '#03040a'
@@ -95,12 +106,40 @@ const LIMITS: Partial<Record<keyof RingsConfig, [number, number]>> = {
   radius: [100, 2400], spacing: [100, 2400], gifSize: [20, 1600],
   twist: [-180, 180], rotationSpeed: [-90, 90], gifRotation: [-180, 180], fov: [30, 120],
   cameraX: [-1600, 1600], cameraY: [-1600, 1600],
-  cameraPitch: [-90, 90], cameraYaw: [-180, 180], cameraRoll: [-180, 180],
+  cameraPitch: [-90, 90], cameraYaw: [-180, 180], cameraRoll: [-180, 180], cameraRollSpeed: [-90, 90],
   vanishingX: [-1600, 1600], vanishingY: [-1600, 1600],
-  curveX: [-1200, 1200], curveY: [-1200, 1200],
+  curveX: [-120, 120], curveY: [-120, 120],
   ringAspect: [0.25, 4], taper: [-0.5, 1.5],
   gifSpeed: [0, 4], ringPhase: [0, 1], seed: [0, 100000], fog: [0, 0.001]
 };
+
+const MOTION_TYPES = new Set<MotionType>(['none', 'sine', 'noise']);
+
+const MOTION_LIMITS = {
+  motionCurveX: 120,
+  motionCurveY: 120,
+  motionCameraX: 1600,
+  motionCameraY: 1600,
+  motionVanishingX: 1600,
+  motionVanishingY: 1600,
+  motionCameraPitch: 45,
+  motionCameraYaw: 90,
+  motionCameraRoll: 180
+} as const;
+
+function normalizeMotionConfig(input: unknown, maxAmplitude: number): MotionConfig | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const raw = input as Partial<MotionConfig>;
+  if (typeof raw.type !== 'string' || !MOTION_TYPES.has(raw.type as MotionType) || raw.type === 'none') {
+    return undefined;
+  }
+  const speed = typeof raw.speed === 'number' && Number.isFinite(raw.speed) ? Math.max(0, Math.min(10, raw.speed)) : 1;
+  const amplitude = typeof raw.amplitude === 'number' && Number.isFinite(raw.amplitude)
+    ? Math.max(0, Math.min(maxAmplitude, raw.amplitude))
+    : 0;
+  const phase = typeof raw.phase === 'number' && Number.isFinite(raw.phase) ? raw.phase : 0;
+  return { type: raw.type as MotionType, speed, amplitude, phase };
+}
 
 const SIZE_MOTION_LIMITS: Record<Exclude<keyof RingsSizeMotion, 'sweep' | 'noise'>, [number, number]> = {
   min: [20, 1600], max: [20, 1600], speed: [0, 10], ringSpread: [-0.5, 0.5],
@@ -153,6 +192,10 @@ export function normalizeRings(input: Partial<RingsConfig> = {}): RingsConfig {
   }
   result.sizeMotion = normalizeSizeMotion(input.sizeMotion);
   result.positionNoise = normalizePositionNoise(input.positionNoise);
+  for (const key of Object.keys(MOTION_LIMITS) as (keyof typeof MOTION_LIMITS)[]) {
+    const motion = normalizeMotionConfig(input[key], MOTION_LIMITS[key]);
+    if (motion) result[key] = motion;
+  }
   if (typeof input.backgroundColor === 'string' && /^#[0-9a-f]{6}$/i.test(input.backgroundColor)) {
     result.backgroundColor = input.backgroundColor;
   }
@@ -244,9 +287,20 @@ export function resolveRings(assets: RingsAsset[], input: RingsConfig, t: number
   const first = Math.floor(travel / c.spacing) + 1;
   // Fixed portrait focal reference: ring sizes stay put when the frame changes shape.
   const focal = REFERENCE_HALF_HEIGHT / Math.tan(radians(c.fov) / 2);
-  const pitch = radians(c.cameraPitch);
-  const yaw = radians(c.cameraYaw);
-  const roll = radians(c.cameraRoll);
+  const curveX = applyMotion(c.curveX, c.motionCurveX, t);
+  const curveY = applyMotion(c.curveY, c.motionCurveY, t);
+  const cameraX = applyMotion(c.cameraX, c.motionCameraX, t);
+  const cameraY = applyMotion(c.cameraY, c.motionCameraY, t);
+  const vanishingX = applyMotion(c.vanishingX, c.motionVanishingX, t);
+  const vanishingY = applyMotion(c.vanishingY, c.motionVanishingY, t);
+  // Clamp modulated pitch/yaw to safe projection ranges while leaving roll
+  // and curve/offset/vanishing additive so wave peaks are not flat-topped.
+  const cameraPitch = Math.max(-90, Math.min(90, applyMotion(c.cameraPitch, c.motionCameraPitch, t)));
+  const cameraYaw = Math.max(-180, Math.min(180, applyMotion(c.cameraYaw, c.motionCameraYaw, t)));
+  const cameraRoll = applyMotion(c.cameraRoll + c.cameraRollSpeed * t, c.motionCameraRoll, t);
+  const pitch = radians(cameraPitch);
+  const yaw = radians(cameraYaw);
+  const roll = radians(cameraRoll);
   const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
   const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
   const cosR = Math.cos(roll), sinR = Math.sin(roll);
@@ -273,13 +327,13 @@ export function resolveRings(assets: RingsAsset[], input: RingsConfig, t: number
     const aspectSqrt = Math.sqrt(c.ringAspect);
     const radiusX = c.radius * aspectSqrt * depthRadiusScale;
     const radiusY = (c.radius / aspectSqrt) * depthRadiusScale;
-    const bendX = c.curveX * normDepth * normDepth;
-    const bendY = c.curveY * normDepth * normDepth;
+    const bendX = curveX * normDepth * normDepth;
+    const bendY = curveY * normDepth * normDepth;
     for (let i = 0; i < c.gifsPerRing; i++) {
       const angle = i * Math.PI * 2 / c.gifsPerRing + radians(ringIndex * c.twist + t * c.rotationSpeed);
       const offset = ringCardOffset(c, ringIndex, i, t);
-      const wx = Math.cos(angle) * radiusX + offset.x + bendX - c.cameraX;
-      const wy = Math.sin(angle) * radiusY + offset.y + bendY - c.cameraY;
+      const wx = Math.cos(angle) * radiusX + offset.x + bendX - cameraX;
+      const wy = Math.sin(angle) * radiusY + offset.y + bendY - cameraY;
       // Rotate world point into camera space (yaw around Y, then pitch around X).
       const rx = wx * cosY - depth * sinY;
       const rz1 = wx * sinY + depth * cosY;
@@ -288,8 +342,8 @@ export function resolveRings(assets: RingsAsset[], input: RingsConfig, t: number
       if (rz < 1) continue;
       const scale = focal / rz;
       const alpha = Math.exp(-Math.pow(rz * c.fog, 2)) * horizon;
-      const x = rx * scale + c.vanishingX;
-      const y = ry * scale + c.vanishingY;
+      const x = rx * scale + vanishingX;
+      const y = ry * scale + vanishingY;
       const size = ringCardSize(c, ringIndex, i, t) * scale;
       const w = size * Math.min(1, aspect);
       const h = size * Math.min(1, 1 / aspect);

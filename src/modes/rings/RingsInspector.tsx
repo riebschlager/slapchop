@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Camera, Circle, CloudFog, Dices, Image as ImageIcon, RotateCcw, Route, Waves } from 'lucide-react';
 import ControlSection from '../../components/controls/ControlSection';
+import MotionControl from '../../components/controls/MotionControl';
 import Slider from '../../components/controls/Slider';
 import Toggle from '../../components/controls/Toggle';
 import XYPad from '../../components/controls/XYPad';
@@ -60,7 +61,7 @@ export default function RingsInspector() {
   const updatePositionNoise = (updates: Partial<RingsPositionNoise>) =>
     update({ positionNoise: { ...positionNoise, ...updates } });
 
-  const hasCameraRotation = config.cameraPitch !== 0 || config.cameraYaw !== 0 || config.cameraRoll !== 0;
+  const hasCameraRotation = config.cameraPitch !== 0 || config.cameraYaw !== 0 || config.cameraRoll !== 0 || config.cameraRollSpeed !== 0;
   const hasModulation = sizeMotion.sweep || sizeMotion.noise || positionNoise.enabled;
 
   return (
@@ -157,15 +158,19 @@ export default function RingsInspector() {
           label="Tunnel Curve"
           x={config.curveX}
           y={config.curveY}
-          minX={-1200}
-          maxX={1200}
-          minY={-1200}
-          maxY={1200}
-          step={10}
+          minX={-120}
+          maxX={120}
+          minY={-120}
+          maxY={120}
+          step={1}
           onDragStart={pauseHistory}
           onDragEnd={resumeHistory}
           onChange={(curveX, curveY) => update({ curveX, curveY })}
         />
+        <div>
+          <MotionControl label="Curve X" config={config.motionCurveX} onChange={motionCurveX => update({ motionCurveX })} maxAmplitude={120} stepAmplitude={1} />
+          <MotionControl label="Curve Y" config={config.motionCurveY} onChange={motionCurveY => update({ motionCurveY })} maxAmplitude={120} stepAmplitude={1} />
+        </div>
         <div className="flex items-center justify-between text-[11px] text-ui-text-muted">
           Invert Z stacking
           <Toggle
@@ -256,7 +261,7 @@ export default function RingsInspector() {
             <button
               type="button"
               disabled={!hasCameraRotation}
-              onClick={() => update({ cameraPitch: 0, cameraYaw: 0, cameraRoll: 0 })}
+              onClick={() => update({ cameraPitch: 0, cameraYaw: 0, cameraRoll: 0, cameraRollSpeed: 0 })}
               title="Reset camera rotation to 0°"
               aria-label="Reset camera rotation"
               className="rounded p-0.5 text-ui-text-subtle transition-colors hover:bg-ui-surface-raised hover:text-ui-text disabled:pointer-events-none disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
@@ -267,6 +272,16 @@ export default function RingsInspector() {
           <Slider size="xs" label="Pitch (X)" display={`${Math.round(config.cameraPitch)}°`} value={config.cameraPitch} min={-90} max={90} step={1} onChange={cameraPitch => update({ cameraPitch })} />
           <Slider size="xs" label="Yaw (Y)" display={`${Math.round(config.cameraYaw)}°`} value={config.cameraYaw} min={-180} max={180} step={1} onChange={cameraYaw => update({ cameraYaw })} />
           <Slider size="xs" label="Roll (Z)" display={`${Math.round(config.cameraRoll)}°`} value={config.cameraRoll} min={-180} max={180} step={1} onChange={cameraRoll => update({ cameraRoll })} />
+          <Slider size="xs" label="Roll Speed" display={`${config.cameraRollSpeed.toFixed(1)}°/s`} value={config.cameraRollSpeed} min={-90} max={90} step={0.5} onChange={cameraRollSpeed => update({ cameraRollSpeed })} />
+        </div>
+        <div>
+          <MotionControl label="Camera X" config={config.motionCameraX} onChange={motionCameraX => update({ motionCameraX })} maxAmplitude={1600} stepAmplitude={10} />
+          <MotionControl label="Camera Y" config={config.motionCameraY} onChange={motionCameraY => update({ motionCameraY })} maxAmplitude={1600} stepAmplitude={10} />
+          <MotionControl label="Vanishing X" config={config.motionVanishingX} onChange={motionVanishingX => update({ motionVanishingX })} maxAmplitude={1600} stepAmplitude={10} />
+          <MotionControl label="Vanishing Y" config={config.motionVanishingY} onChange={motionVanishingY => update({ motionVanishingY })} maxAmplitude={1600} stepAmplitude={10} />
+          <MotionControl label="Pitch" config={config.motionCameraPitch} onChange={motionCameraPitch => update({ motionCameraPitch })} maxAmplitude={45} stepAmplitude={1} />
+          <MotionControl label="Yaw" config={config.motionCameraYaw} onChange={motionCameraYaw => update({ motionCameraYaw })} maxAmplitude={90} stepAmplitude={1} />
+          <MotionControl label="Roll" config={config.motionCameraRoll} onChange={motionCameraRoll => update({ motionCameraRoll })} maxAmplitude={180} stepAmplitude={1} />
         </div>
         <p className="text-[10px] text-ui-text-subtle">Drag canvas to pan · Shift-drag or drag reticle to aim vanishing point.</p>
       </ControlSection>

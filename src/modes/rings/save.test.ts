@@ -22,8 +22,13 @@ describe('ring document integration', () => {
       readAsDataURL() { this.onload?.(); }
     });
     const rings = { ...DEFAULT_RINGS, gifsPerRing: 19, speed: -500, ringPhase: 0.3, gifRotation: -90,
-      cameraPitch: 15, cameraYaw: -30, cameraRoll: 45,
-      vanishingX: 280, vanishingY: -140, curveX: -320, curveY: 210, ringAspect: 1.6, taper: 0.35, invertZ: true,
+      cameraPitch: 15, cameraYaw: -30, cameraRoll: 45, cameraRollSpeed: -24,
+      vanishingX: 280, vanishingY: -140, curveX: -32, curveY: 21, ringAspect: 1.6, taper: 0.35, invertZ: true,
+      motionCurveX: { type: 'sine' as const, speed: 0.5, amplitude: 25, phase: 0.2 },
+      motionCameraX: { type: 'noise' as const, speed: 1.1, amplitude: 300, phase: 1.4 },
+      motionVanishingY: { type: 'sine' as const, speed: 0.25, amplitude: 180, phase: 0 },
+      motionCameraPitch: { type: 'sine' as const, speed: 0.8, amplitude: 20, phase: 0.5 },
+      motionCameraRoll: { type: 'noise' as const, speed: 0.4, amplitude: 45, phase: 2.1 },
       sizeMotion: { ...DEFAULT_RINGS.sizeMotion, sweep: true, min: 120, max: 900, noise: true, noisePeriod: 3 },
       positionNoise: { enabled: true, amplitude: 340, period: 1200, speed: 1.75 } };
     useStore.getState().loadDocument({ ...initial, rings, ringsAssets: [
@@ -32,7 +37,7 @@ describe('ring document integration', () => {
     await saveProject();
     const blob = vi.mocked(saveBlob).mock.calls.at(-1)![0];
     const payload = JSON.parse(await blob.text());
-    expect(payload.version).toBe(17);
+    expect(payload.version).toBe(18);
     expect(payload.ringsAssets[0].src).toBeUndefined();
     const id = payload.ringsAssets[0].assetId;
     expect(payload.assets[id].dataUrl).toBe('data:image/png;base64,c291cmNl');

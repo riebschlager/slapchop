@@ -37,4 +37,15 @@ describe('GIF Rings project compatibility', () => {
     );
     expect(doc.rings.invertZ).toBe(false);
   });
+  it('defaults roll speed and new motion fields when opening a V17 ring config without them', () => {
+    const v17Rings = { ...base.rings } as Record<string, unknown>;
+    delete v17Rings.cameraRollSpeed;
+    const doc = restoreProjectDocument(
+      JSON.parse(JSON.stringify({ ...base, version: 17, canvasAspect: '9:16', gridAssets: [], grid: {}, glitchAssets: [], glitch: {}, paint: { version: 1, assets: [], strokes: [] }, rings: v17Rings })),
+      new Map([['a', { src: 'blob:a' }]])
+    );
+    expect(doc.rings.cameraRollSpeed).toBe(0);
+    expect(doc.rings.motionCurveX).toBeUndefined();
+    expect(doc.rings.motionCameraRoll).toBeUndefined();
+  });
 });
