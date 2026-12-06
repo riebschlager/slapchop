@@ -28,7 +28,7 @@ channels from Are.na's API with your token and downloads the images you choose.
 
 | Capability | Browser edition | Desktop app |
 | --- | --- | --- |
-| All ten creative modes | Yes | Yes |
+| All eleven creative modes | Yes | Yes |
 | Rendering | WebGPU, falling back to WebGL and Canvas 2D | WebGL (what WKWebView supports reliably) |
 | Image and GIF import | File picker and drag-and-drop | Native file dialogs |
 | Folder libraries | Directory picker; current desktop browsers only | Native folder dialogs |
@@ -237,6 +237,25 @@ for the product decision and incremental architecture direction.
   backend was forced, the GPU failed to start, or it failed mid-session. The
   inspector then shows a notice. An export uses the same renderer, and so
   the same look, as the live canvas.
+- **GIF Kaleidoscope** — feed the frame back into itself to bloom a folder of
+  GIFs into an endless seeded mandala. The frame's own output is transformed
+  each step (zoom, swirl, drift, trail decay) and mirrored into N wedge
+  segments around a center; every GIF stamped into the middle compounds into
+  the kaleidoscope. Configure segment count (2–32) with optional per-segment
+  mirroring, spiral twist, whole-mandala spin, a fixed center stamp or
+  drifting sources that respawn at a set interval, source scale and variation,
+  GIF speed, the feedback transform (bloom, swirl, drift, trail persistence,
+  source opacity), and the look: background, feedback tint, and trail
+  desaturation. Seeded, deterministic replay: the live preview advances the
+  running mandala and applies edits to it, while exports replay from an empty
+  frame at time 0 with the same seeded sequence. Static images and animated
+  GIFs are accepted, and sources are embedded in projects.
+
+  Kaleidoscope has a GPU reference look (ping-pong render targets with float
+  precision for clean long trails) and a Canvas 2D fallback with the same
+  symmetry, staging, and timing but a lesser trail (8-bit banding, no
+  per-pixel desaturation control). An export uses the same renderer as the
+  live canvas.
 - **GIF Voronoi** — divide the flat output stage into a seeded organic cell
   field and populate it from a sortable folder library of GIFs. Configure cell
   density, irregularity, animated point drift, occupancy,
@@ -309,7 +328,8 @@ never written to project files, undo history, logs, or error messages.
 ### Load a folder into a mode
 
 The library button beside each folder control (texture folder, Flythrough,
-Tunnel, Rings, Voronoi, Landscape terrain and sky, Grid, Glitch, Paint) lists your
+Tunnel, Rings, Voronoi, Landscape terrain and sky, Grid, Glitch, Kaleido,
+Paint) lists your
 folders with how many items that destination can use. Tunnel, Rings, Voronoi
 and Paint offer Add or Replace; the other destinations replace, and a selected
 Landscape sky folder is replaced from the Inspector.
@@ -412,6 +432,11 @@ Format version 18 adds GIF Rings' animated tunnel curve, camera offset,
 vanishing point, and camera rotation modulators plus continuous Roll Speed. It
 is otherwise identical to V17; earlier files open with those animations
 disabled, and older builds refuse V18 files rather than silently dropping them.
+
+Format version 19 adds the GIF Kaleidoscope library and settings. It is
+otherwise identical to V18; earlier files open with an empty kaleidoscope
+library and default settings, and older builds refuse V19 files rather than
+silently dropping them.
 
 Projects also record the mode that was active when saved, and opening one
 switches to that mode. The field is optional: files saved before it existed

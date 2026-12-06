@@ -25,7 +25,7 @@ it('embeds and restores GIF Glitch sources and every control in V16', async () =
   await saveProject();
   const blob = vi.mocked(saveBlob).mock.calls.at(-1)![0];
   const payload = JSON.parse(await blob.text());
-  expect(payload.version).toBe(18);
+  expect(payload.version).toBe(19);
   expect(payload.glitchAssets[0].src).toBeUndefined();
   const id = payload.glitchAssets[0].assetId;
   expect(payload.assets[id].dataUrl).toBe('data:image/gif;base64,Z2lm');
@@ -50,7 +50,7 @@ it('opens a V16 file saved before Residual existed with the default gain', async
   await saveProject();
   const blob = vi.mocked(saveBlob).mock.calls.at(-1)![0];
   const payload = JSON.parse(await blob.text());
-  expect(payload.version).toBe(18);
+  expect(payload.version).toBe(19);
   const { residualGain, ...older } = payload.glitch;
   expect(residualGain).toBe(DEFAULT_GLITCH.residualGain);
   const restored = restoreProjectDocument({ ...payload, version: 16, glitch: { ...older, seed: 77 } });

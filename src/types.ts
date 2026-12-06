@@ -1,5 +1,5 @@
 import { REFERENCE_HALF_HEIGHT } from './lib/canvasSize';
-export type AppMode = 'symmetry' | 'polygon' | '3d' | 'flythrough' | 'tunnel' | 'gif-voronoi' | 'landscape' | 'rings' | 'gif-grid' | 'gif-paint' | 'gif-glitch';
+export type AppMode = 'symmetry' | 'polygon' | '3d' | 'flythrough' | 'tunnel' | 'gif-voronoi' | 'landscape' | 'rings' | 'gif-grid' | 'gif-paint' | 'gif-glitch' | 'gif-kaleido';
 
 export interface PolygonPoint {
   x: number;

@@ -17,6 +17,12 @@ export const CANVAS_ASPECTS: readonly CanvasAspect[] = ['9:16', '16:9', '1:1'];
 
 const SHORT_SIDE = 1080;
 
+/**
+ * The design short side, shared by modes that size content from the frame
+ * rather than from a world-space projection. Always 1080 in every preset.
+ */
+export const DESIGN_SHORT_SIDE = SHORT_SIDE;
+
 const CANVAS_SIZES: Record<CanvasAspect, CanvasSize> = {
   '9:16': { width: SHORT_SIDE, height: 1920 },
   '16:9': { width: 1920, height: SHORT_SIDE },

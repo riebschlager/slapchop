@@ -6,6 +6,7 @@ import { CpuGlitchRenderer } from '../modes/glitch/cpuRenderer';
 import { GpuGlitchRenderer } from '../modes/glitch/gpu/GpuGlitchRenderer';
 import { GlitchMotionTextures } from '../modes/glitch/gpu/MotionTextures';
 import { isGpuGlitchEnabled } from '../modes/glitch/look';
+import { KaleidoGpuRenderer } from '../modes/kaleido/gpu/KaleidoGpuRenderer';
 import { resolveRings } from '../modes/rings/model';
 import { mirroredTextureSource } from '../lib/textureMapping';
 import { TextureTiling } from '../types';
@@ -195,6 +196,8 @@ export class PixiSceneRenderer {
   private gpuGlitchExport: GpuGlitchRenderer | null = null;
   // Packed motion vectors per (GIF, frame), shared by both GPU glitch renderers.
   private glitchMotionTextures: GlitchMotionTextures | null = null;
+  private kaleidoPreview: KaleidoGpuRenderer | null = null;
+  private kaleidoExport: KaleidoGpuRenderer | null = null;
   private gridContainer = new Container();
   private gridSprites: Sprite[] = [];
   private gridMeshes: MeshSimple[] = [];
@@ -357,6 +360,7 @@ export class PixiSceneRenderer {
     this.destroyed = true;
     this.releasePaint();
     this.releaseGlitch();
+    this.releaseKaleido();
     this.clearGridMeshes();
     for (const modes of this.mirroredTextures.values()) for (const texture of modes.values()) texture.destroy(true);
     this.mirroredTextures.clear();
@@ -397,7 +401,7 @@ export class PixiSceneRenderer {
     this.layout(
       width,
       height,
-      state.appMode === 'gif-grid' ? state.grid.backgroundColor : state.appMode === 'gif-glitch' ? state.glitch.backgroundColor : state.appMode === 'rings' ? state.rings.backgroundColor : state.appMode === 'tunnel'
+      state.appMode === 'gif-grid' ? state.grid.backgroundColor : state.appMode === 'gif-glitch' ? state.glitch.backgroundColor : state.appMode === 'gif-kaleido' ? state.kaleido.backgroundColor : state.appMode === 'rings' ? state.rings.backgroundColor : state.appMode === 'tunnel'
         ? state.tunnel.voidColor
         : state.appMode === 'gif-voronoi'
           ? state.gifVoronoi.backgroundColor
@@ -420,6 +424,9 @@ export class PixiSceneRenderer {
     if (this.gpuGlitchPreview) this.gpuGlitchPreview.container.visible = state.appMode === 'gif-glitch' && preview;
     if (this.gpuGlitchExport) this.gpuGlitchExport.container.visible = state.appMode === 'gif-glitch' && !preview;
     if (state.appMode !== 'gif-glitch') this.releaseGlitch();
+    if (this.kaleidoPreview) this.kaleidoPreview.container.visible = state.appMode === 'gif-kaleido' && preview;
+    if (this.kaleidoExport) this.kaleidoExport.container.visible = state.appMode === 'gif-kaleido' && !preview;
+    if (state.appMode !== 'gif-kaleido') this.releaseKaleido();
     this.gridContainer.visible = state.appMode === 'gif-grid';
     if (state.appMode !== 'gif-grid') {
       this.clearGridMeshes();
@@ -525,6 +532,19 @@ export class PixiSceneRenderer {
       this.glitchSprite.position.set(-this.design.width / 2, -this.design.height / 2);
       this.glitchSprite.width = this.design.width;
       this.glitchSprite.height = this.design.height;
+    } else if (state.appMode === 'gif-kaleido') {
+      // Preview and export keep separate replay sessions: the live timeline
+      // runs its own clock, while exports are a function of (t, document state).
+      if (preview && !this.kaleidoPreview) {
+        this.kaleidoPreview = new KaleidoGpuRenderer(this.renderer, true, gif => this.getGifTextures(gif), src => this.getStaticTexture(src));
+        this.root.addChild(this.kaleidoPreview.container);
+      }
+      if (!preview && !this.kaleidoExport) {
+        this.kaleidoExport = new KaleidoGpuRenderer(this.renderer, false, gif => this.getGifTextures(gif), src => this.getStaticTexture(src));
+        this.root.addChild(this.kaleidoExport.container);
+      }
+      const kaleido = preview ? this.kaleidoPreview! : this.kaleidoExport!;
+      kaleido.render(state.kaleidoAssets, state.kaleido, t, width, height, this.design);
     } else if (state.appMode === 'gif-grid') {
       this.syncGrid(t, state);
     } else if (state.appMode === 'rings') {
@@ -564,6 +584,13 @@ export class PixiSceneRenderer {
     this.lastGlitchSession = null;
     this.glitchRenderer?.destroy();
     this.glitchRenderer = null;
+  }
+
+  private releaseKaleido() {
+    this.kaleidoPreview?.destroy();
+    this.kaleidoPreview = null;
+    this.kaleidoExport?.destroy();
+    this.kaleidoExport = null;
   }
 
   private releasePaint() {

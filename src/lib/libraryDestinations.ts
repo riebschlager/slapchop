@@ -24,6 +24,7 @@ export type LibraryDestinationId =
   | 'landscapeSky'
   | 'grid'
   | 'glitch'
+  | 'kaleido'
   | 'paint';
 
 // Each rule was read from the action's filter in src/store.ts or its helper:
@@ -33,9 +34,11 @@ export const LIBRARY_DESTINATION_RULES: Record<LibraryDestinationId, LibraryAcce
   // replaceFlythroughAssets: GIF by type or extension; gifData is optional, so
   // a single-frame GIF still loads as a still.
   flythrough: 'gif',
-  // replace/addTunnelAssets and replace/addRingsAssets → imageAssetsFromFiles.
+  // replace/addTunnelAssets, replace/addRingsAssets, and replace/addKaleidoAssets
+  // → imageAssetsFromFiles.
   tunnel: 'image',
   rings: 'image',
+  kaleido: 'image',
   // gifVoronoiAssetsFromFiles: GIF, and drops any file parseGifFile rejects.
   gifVoronoi: 'animatedGif',
   // landscapeAssetsFromFiles (terrain and sky): GIF, drops parseGifFile nulls.

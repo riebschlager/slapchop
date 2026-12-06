@@ -1,6 +1,7 @@
 import { DEFAULT_GRID, normalizeGrid } from '../modes/grid/model';
 import { DEFAULT_GLITCH } from '../modes/glitch/model';
 import { DEFAULT_RINGS } from '../modes/rings/model';
+import { DEFAULT_KALEIDO } from '../modes/kaleido/model';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CAMERA3D, DEFAULT_FLYTHROUGH, DEFAULT_GIF_VORONOI, DEFAULT_LANDSCAPE, DEFAULT_MASTER_FX, DEFAULT_TUNNEL, Layer, PolygonLayer } from '../types';
 import { renderFrame, RenderState } from './render2d';
@@ -74,6 +75,8 @@ function state(appMode: RenderState['appMode'], layers: Layer[] = []): RenderSta
     glitch: DEFAULT_GLITCH,
     ringsAssets: [],
     rings: DEFAULT_RINGS,
+    kaleidoAssets: [],
+    kaleido: DEFAULT_KALEIDO,
     tunnelAssets: [],
     tunnel: DEFAULT_TUNNEL,
     gifVoronoiAssets: [],

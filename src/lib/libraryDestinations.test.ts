@@ -52,6 +52,7 @@ describe('LIBRARY_DESTINATION_RULES', () => {
       flythrough: 'gif',
       tunnel: 'image',
       rings: 'image',
+      kaleido: 'image',
       gifVoronoi: 'animatedGif',
       landscapeTerrain: 'animatedGif',
       landscapeSky: 'animatedGif',

@@ -6,6 +6,7 @@ import { DEFAULT_GRID, normalizeGrid, GridAsset, GridConfig } from './modes/grid
 import { DEFAULT_GLITCH, normalizeGlitch, GlitchAsset, GlitchConfig } from './modes/glitch/model';
 import { createRingsResourceTracker } from './modes/rings/resources';
 import { DEFAULT_RINGS, normalizeRings, RingsAsset, RingsConfig } from './modes/rings/model';
+import { DEFAULT_KALEIDO, normalizeKaleido, KaleidoAsset, KaleidoConfig } from './modes/kaleido/model';
 import { create } from 'zustand';
 import { temporal } from 'zundo';
 import { CanvasAspect, DEFAULT_CANVAS_ASPECT } from './lib/canvasSize';
@@ -57,6 +58,8 @@ export interface DocumentState {
   glitch: GlitchConfig;
   ringsAssets: RingsAsset[];
   rings: RingsConfig;
+  kaleidoAssets: KaleidoAsset[];
+  kaleido: KaleidoConfig;
   tunnelAssets: TunnelAsset[];
   tunnel: TunnelConfig;
   gifVoronoiAssets: GifVoronoiAsset[];
@@ -185,6 +188,15 @@ export interface AppState extends DocumentState {
   reorderRingsAssets: (activeId: string, overId: string) => void;
   updateRings: (updates: Partial<RingsConfig>) => void;
   reseedRings: () => void;
+
+  // GIF Kaleidoscope library and feedback scene
+  replaceKaleidoAssets: (files: File[]) => Promise<void>;
+  addKaleidoAssets: (files: File[]) => Promise<void>;
+  removeKaleidoAsset: (id: string) => void;
+  clearKaleidoAssets: () => void;
+  reorderKaleidoAssets: (activeId: string, overId: string) => void;
+  updateKaleido: (updates: Partial<KaleidoConfig>) => void;
+  reseedKaleido: () => void;
 
   // GIF tunnel wallpaper library and procedural scene
   replaceTunnelAssets: (files: File[]) => Promise<void>;
@@ -415,6 +427,8 @@ export const useStore = create<AppState>()(
       glitch: normalizeGlitch(DEFAULT_GLITCH),
       ringsAssets: [],
       rings: { ...DEFAULT_RINGS },
+      kaleidoAssets: [],
+      kaleido: normalizeKaleido(DEFAULT_KALEIDO),
       tunnelAssets: [],
       tunnel: { ...DEFAULT_TUNNEL, palette: [...DEFAULT_TUNNEL.palette] },
       gifVoronoiAssets: [],
@@ -457,6 +471,8 @@ export const useStore = create<AppState>()(
         glitch: normalizeGlitch(doc.glitch),
         ringsAssets: doc.ringsAssets ?? [],
         rings: normalizeRings(doc.rings),
+        kaleidoAssets: doc.kaleidoAssets ?? [],
+        kaleido: normalizeKaleido(doc.kaleido),
         tunnelAssets: doc.tunnelAssets ?? [],
         tunnel: doc.tunnel
           ? { ...DEFAULT_TUNNEL, ...doc.tunnel, palette: [...(doc.tunnel.palette ?? DEFAULT_TUNNEL.palette)] }
@@ -816,6 +832,25 @@ export const useStore = create<AppState>()(
         rings: { ...s.rings, seed: (s.rings.seed + 1) % 100000 }
       })),
 
+      replaceKaleidoAssets: async (files) => set({ kaleidoAssets: await imageAssetsFromFiles(files) }),
+      addKaleidoAssets: async (files) => {
+        const assets = await imageAssetsFromFiles(files);
+        set(s => ({ kaleidoAssets: [...s.kaleidoAssets, ...assets] }));
+      },
+      removeKaleidoAsset: (id) => set(s => ({
+        kaleidoAssets: s.kaleidoAssets.filter(asset => asset.id !== id)
+      })),
+      clearKaleidoAssets: () => set({ kaleidoAssets: [] }),
+      reorderKaleidoAssets: (activeId, overId) => set(s => ({
+        kaleidoAssets: reorder(s.kaleidoAssets, activeId, overId)
+      })),
+      updateKaleido: (updates) => set(s => ({
+        kaleido: normalizeKaleido({ ...s.kaleido, ...updates })
+      })),
+      reseedKaleido: () => set(s => ({
+        kaleido: { ...s.kaleido, seed: (s.kaleido.seed + 1) % 100000 }
+      })),
+
       replaceTunnelAssets: async (files) => set({ tunnelAssets: await imageAssetsFromFiles(files) }),
       addTunnelAssets: async (files) => {
         const assets = await imageAssetsFromFiles(files);
@@ -915,6 +950,8 @@ export const useStore = create<AppState>()(
         glitch: s.glitch,
         ringsAssets: s.ringsAssets,
         rings: s.rings,
+        kaleidoAssets: s.kaleidoAssets,
+        kaleido: s.kaleido,
         tunnelAssets: s.tunnelAssets,
         tunnel: s.tunnel,
         gifVoronoiAssets: s.gifVoronoiAssets,
@@ -933,6 +970,7 @@ export const useStore = create<AppState>()(
         && a.grid === b.grid && a.gridAssets === b.gridAssets
         && a.glitch === b.glitch && a.glitchAssets === b.glitchAssets
         && a.rings === b.rings && a.ringsAssets === b.ringsAssets
+        && a.kaleido === b.kaleido && a.kaleidoAssets === b.kaleidoAssets
         && a.tunnel === b.tunnel && a.gifVoronoiAssets === b.gifVoronoiAssets
         && a.gifVoronoi === b.gifVoronoi && a.landscapeTerrainAssets === b.landscapeTerrainAssets
         && a.landscapeSkySources === b.landscapeSkySources && a.landscape === b.landscape
@@ -968,8 +1006,8 @@ export const useStore = create<AppState>()(
 );
 
 export function getDocumentSnapshot(): DocumentState {
-  const { paint, layers, polygonLayers, mesh3dLayers, camera3d, flythroughAssets, flythrough, gridAssets, grid, glitchAssets, glitch, ringsAssets, rings, tunnelAssets, tunnel, gifVoronoiAssets, gifVoronoi, landscapeTerrainAssets, landscapeSkySources, landscape, canvasBg, canvasAspect, masterFx } = useStore.getState();
-  return { paint, layers, polygonLayers, mesh3dLayers, camera3d, flythroughAssets, flythrough, gridAssets, grid, glitchAssets, glitch, ringsAssets, rings, tunnelAssets, tunnel, gifVoronoiAssets, gifVoronoi, landscapeTerrainAssets, landscapeSkySources, landscape, canvasBg, canvasAspect, masterFx };
+  const { paint, layers, polygonLayers, mesh3dLayers, camera3d, flythroughAssets, flythrough, gridAssets, grid, glitchAssets, glitch, ringsAssets, rings, kaleidoAssets, kaleido, tunnelAssets, tunnel, gifVoronoiAssets, gifVoronoi, landscapeTerrainAssets, landscapeSkySources, landscape, canvasBg, canvasAspect, masterFx } = useStore.getState();
+  return { paint, layers, polygonLayers, mesh3dLayers, camera3d, flythroughAssets, flythrough, gridAssets, grid, glitchAssets, glitch, ringsAssets, rings, kaleidoAssets, kaleido, tunnelAssets, tunnel, gifVoronoiAssets, gifVoronoi, landscapeTerrainAssets, landscapeSkySources, landscape, canvasBg, canvasAspect, masterFx };
 }
 
 export const undo = () => useStore.temporal.getState().undo();
@@ -997,7 +1035,7 @@ function scheduleRingsResourceSweep() {
   });
 }
 const stopRingsTracking = useStore.subscribe((state, previous) => {
-  if (state.ringsAssets === previous.ringsAssets && state.gridAssets === previous.gridAssets && state.glitchAssets === previous.glitchAssets && state.paint.assets === previous.paint.assets) return;
+  if (state.ringsAssets === previous.ringsAssets && state.kaleidoAssets === previous.kaleidoAssets && state.gridAssets === previous.gridAssets && state.glitchAssets === previous.glitchAssets && state.paint.assets === previous.paint.assets) return;
   ringsResources.remember(previous.paint.assets);
   ringsResources.remember(state.paint.assets);
   ringsResources.remember(previous.gridAssets);
@@ -1006,6 +1044,8 @@ const stopRingsTracking = useStore.subscribe((state, previous) => {
   ringsResources.remember(state.glitchAssets);
   ringsResources.remember(previous.ringsAssets);
   ringsResources.remember(state.ringsAssets);
+  ringsResources.remember(previous.kaleidoAssets);
+  ringsResources.remember(state.kaleidoAssets);
   scheduleRingsResourceSweep();
 });
 const stopRingsHistoryTracking = useStore.temporal.subscribe(scheduleRingsResourceSweep);

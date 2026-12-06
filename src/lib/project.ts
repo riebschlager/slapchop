@@ -2,6 +2,7 @@ import { restorePaint, type SerializedPaint } from '../modes/paint/project';
 import { normalizeGrid, GridAsset, GridConfig } from '../modes/grid/model';
 import { normalizeGlitch, GlitchAsset, GlitchConfig } from '../modes/glitch/model';
 import { normalizeRings, RingsAsset, RingsConfig } from '../modes/rings/model';
+import { normalizeKaleido, KaleidoAsset, KaleidoConfig } from '../modes/kaleido/model';
 import { DocumentState, clearHistory, getDocumentSnapshot, useStore } from '../store';
 import { saveBlob } from './native';
 import { CanvasAspect, DEFAULT_CANVAS_ASPECT, isCanvasAspect } from './canvasSize';
@@ -253,6 +254,13 @@ interface ProjectFileV18 extends Omit<ProjectFileV17, 'version'> {
   version: 18;
 }
 
+// V19 adds GIF Kaleidoscope's source library and feedback configuration.
+interface ProjectFileV19 extends Omit<ProjectFileV18, 'version'> {
+  version: 19;
+  kaleidoAssets: { id: string; name: string; assetId: string }[];
+  kaleido: KaleidoConfig;
+}
+
 const APP_MODES: Record<AppMode, true> = {
   symmetry: true,
   polygon: true,
@@ -264,7 +272,8 @@ const APP_MODES: Record<AppMode, true> = {
   rings: true,
   'gif-grid': true,
   'gif-paint': true,
-  'gif-glitch': true
+  'gif-glitch': true,
+  'gif-kaleido': true
 };
 
 /**
@@ -278,7 +287,7 @@ export function restoreProjectAppMode(payload: { version: number; appMode?: unkn
   return typeof mode === 'string' && Object.hasOwn(APP_MODES, mode) ? mode as AppMode : null;
 }
 
-type ProjectFile = ProjectFileV1 | ProjectFileV2 | ProjectFileV3 | ProjectFileV4 | ProjectFileV5 | ProjectFileV6 | ProjectFileV7 | ProjectFileV8 | ProjectFileV9 | ProjectFileV10 | ProjectFileV11 | ProjectFileV12 | ProjectFileV13 | ProjectFileV14 | ProjectFileV15 | ProjectFileV16 | ProjectFileV17 | ProjectFileV18;
+type ProjectFile = ProjectFileV1 | ProjectFileV2 | ProjectFileV3 | ProjectFileV4 | ProjectFileV5 | ProjectFileV6 | ProjectFileV7 | ProjectFileV8 | ProjectFileV9 | ProjectFileV10 | ProjectFileV11 | ProjectFileV12 | ProjectFileV13 | ProjectFileV14 | ProjectFileV15 | ProjectFileV16 | ProjectFileV17 | ProjectFileV18 | ProjectFileV19;
 type MaterializedAsset = { src: string; gifData?: Layer['gifData'] };
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -418,14 +427,19 @@ export async function saveProject(): Promise<void> {
     }))),
     strokes: doc.paint?.strokes ?? []
   };
-  const payload: ProjectFileV18 = {
+  const kaleidoAssets = await Promise.all(doc.kaleidoAssets.map(async source => ({
+    id: source.id, name: source.name, assetId: await assetIdFor(source.src, source.name)
+  })));
+  const payload: ProjectFileV19 = {
     app: 'slapchop',
-    version: 18,
+    version: 19,
     paint,
     gridAssets,
     grid: doc.grid,
     glitchAssets,
     glitch: doc.glitch,
+    kaleidoAssets,
+    kaleido: doc.kaleido,
     savedAt: new Date().toISOString(),
     canvasBg: doc.canvasBg,
     canvasAspect: doc.canvasAspect,
@@ -457,7 +471,7 @@ export async function saveProject(): Promise<void> {
 
 export async function openProject(file: File): Promise<void> {
   const payload = JSON.parse(await file.text()) as ProjectFile;
-  if (payload.app !== 'slapchop' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].includes(payload.version)) {
+  if (payload.app !== 'slapchop' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].includes(payload.version)) {
     throw new Error('Not a recognized slapchop project file.');
   }
 
@@ -634,6 +648,23 @@ export function restoreProjectDocument(
     return { id: source.id, name: source.name, src: asset.src, gifData: asset.gifData };
   }) : [];
 
+  // Unlike Glitch, the kaleidoscope also accepts static images, so only the
+  // asset itself must resolve (same contract as Rings' library).
+  if (payload.version >= 19 && 'kaleidoAssets' in payload && !Array.isArray(payload.kaleidoAssets)) {
+    throw new Error('GIF Kaleidoscope library must be an array of sources.');
+  }
+  const kaleidoIds = new Set<string>();
+  const kaleidoAssets: KaleidoAsset[] = payload.version >= 19 && 'kaleidoAssets' in payload ? payload.kaleidoAssets.map(source => {
+    if (!source || typeof source.id !== 'string' || !source.id || typeof source.name !== 'string'
+      || typeof source.assetId !== 'string' || kaleidoIds.has(source.id)) {
+      throw new Error('GIF Kaleidoscope contains an invalid or duplicate source.');
+    }
+    kaleidoIds.add(source.id);
+    const asset = materialized.get(source.assetId);
+    if (!asset) throw new Error(`GIF Kaleidoscope source “${source.name}” is missing.`);
+    return { id: source.id, name: source.name, src: asset.src, gifData: asset.gifData };
+  }) : [];
+
   if (payload.version >= 12 && (!('paint' in payload) || !payload.paint)) {
     throw new Error(`GIF Paint document is missing from this V${payload.version} project.`);
   }
@@ -644,6 +675,8 @@ export function restoreProjectDocument(
     grid: normalizeGrid(payload.version >= 9 && 'grid' in payload ? payload.grid : undefined),
     glitchAssets,
     glitch: normalizeGlitch(payload.version >= 16 && 'glitch' in payload ? payload.glitch : undefined),
+    kaleidoAssets,
+    kaleido: normalizeKaleido(payload.version >= 19 && 'kaleido' in payload ? payload.kaleido : undefined),
     ringsAssets,
     rings: normalizeRings(payload.version >= 7 && 'rings' in payload ? payload.rings : undefined),
     layers,
