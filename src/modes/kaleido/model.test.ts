@@ -48,6 +48,25 @@ describe('normalizeKaleido', () => {
     expect(c.seed).toBe(2);
   });
 
+  it('clamps the motion oscillators and keeps periods positive', () => {
+    const c = normalizeKaleido({
+      bloomSwing: 9, bloomPeriod: 0, swirlSwing: -5, swirlPeriod: 999,
+      orbitRadius: 9999, orbitPeriod: -1, motionWander: 2
+    });
+    expect(c.bloomSwing).toBe(1);
+    expect(c.bloomPeriod).toBe(0.5);
+    expect(c.swirlSwing).toBe(0);
+    expect(c.swirlPeriod).toBe(120);
+    expect(c.orbitRadius).toBe(400);
+    expect(c.orbitPeriod).toBe(0.5);
+    expect(c.motionWander).toBe(1);
+  });
+
+  it('starts with motion off', () => {
+    const c = normalizeKaleido({});
+    expect([c.bloomSwing, c.swirlSwing, c.orbitRadius]).toEqual([0, 0, 0]);
+  });
+
   it('floors segments at 2 and keeps bloom invertible', () => {
     expect(normalizeKaleido({ segments: 1 }).segments).toBe(2);
     expect(normalizeKaleido({ bloom: 0.1 }).bloom).toBe(0.5);

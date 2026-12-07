@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cellSideFor, resolveWedgeGeometry, segmentRotation } from './geometry';
+import { cellSideFor, foldAngle, resolveWedgeGeometry, wedgeCopies } from './geometry';
 import { DEFAULT_KALEIDO, normalizeKaleido, type KaleidoConfig } from './model';
 import { KALEIDO_SIM_FPS, resolveKaleidoStep } from './plan';
 import { isCheckpointStep, KaleidoSession, MAX_CHECKPOINTS } from './timeline';
@@ -50,11 +50,13 @@ describe('shared wedge geometry', () => {
     }
   });
 
-  it('rotates instances from the same pure function the GPU pass uses', () => {
-    const g = resolveWedgeGeometry(config({ segments: 6, spin: 30 }));
-    const a = segmentRotation(g, config({ segments: 6, spin: 30 }), 3, 2);
-    const b = segmentRotation(g, config({ segments: 6, spin: 30 }), 3, 2);
-    expect(a).toBe(b);
+  it('tiles the field with copies the GPU fold maps back to the unit cell', () => {
+    // Canvas 2D draws wedgeCopies; the GPU folds each pixel with foldAngle.
+    const g = resolveWedgeGeometry(config({ segments: 6, mirror: true }));
+    for (const copy of wedgeCopies(g)) {
+      const a = g.cellAngle / 3;
+      expect(foldAngle(g, copy.rotation + (copy.mirrored ? -a : a))).toBeCloseTo(a, 9);
+    }
   });
 });
 

@@ -51,6 +51,21 @@ export interface KaleidoConfig {
   /** Alpha of new stamps over the accumulated field. */
   sourceOpacity: number;
 
+  // Motion: seeded periodic oscillators on the feedback transform. Each
+  // oscillator repeats exactly every `*Period` seconds, so an export whose
+  // duration is a multiple of the period loops its feedback motion.
+  /** Bloom swing in natural-log units: per-second bloom × e^(±swing). */
+  bloomSwing: number;
+  bloomPeriod: number;
+  /** Swirl swing, degrees per second added to/subtracted from `swirl`. */
+  swirlSwing: number;
+  swirlPeriod: number;
+  /** Radius (design units) the feedback zoom/rotation center wanders over. */
+  orbitRadius: number;
+  orbitPeriod: number;
+  /** Mix of a seeded 2nd/3rd harmonic into every oscillator (0 = pure sine). */
+  motionWander: number;
+
   // Look
   backgroundColor: string;
   tintColor: string;
@@ -80,6 +95,13 @@ export const DEFAULT_KALEIDO: KaleidoConfig = {
   driftY: 0,
   trail: 0.82,
   sourceOpacity: 1,
+  bloomSwing: 0,
+  bloomPeriod: 12,
+  swirlSwing: 0,
+  swirlPeriod: 16,
+  orbitRadius: 0,
+  orbitPeriod: 20,
+  motionWander: 0.35,
   backgroundColor: '#05060a',
   tintColor: '#ffffff',
   tintStrength: 0,
@@ -92,6 +114,18 @@ const clamp = (value: unknown, fallback: number, min: number, max: number) =>
 
 const isHexColor = (value: unknown): value is string =>
   typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+
+/** Fields added in project V20; earlier files open with motion off. */
+export const KALEIDO_MOTION_KEYS = [
+  'bloomSwing', 'bloomPeriod', 'swirlSwing', 'swirlPeriod', 'orbitRadius', 'orbitPeriod', 'motionWander'
+] as const satisfies readonly (keyof KaleidoConfig)[];
+
+/** A pre-V20 config with any motion fields dropped, so defaults apply. */
+export function withoutKaleidoMotion(input: Partial<KaleidoConfig> | null | undefined): Partial<KaleidoConfig> {
+  const copy: Partial<KaleidoConfig> = { ...(input ?? {}) };
+  for (const key of KALEIDO_MOTION_KEYS) delete copy[key];
+  return copy;
+}
 
 /** Validate this mode's persisted values before they reach the renderers. */
 export function normalizeKaleido(input: Partial<KaleidoConfig> | null = {}): KaleidoConfig {
@@ -116,6 +150,13 @@ export function normalizeKaleido(input: Partial<KaleidoConfig> | null = {}): Kal
     driftY: clamp(c.driftY, DEFAULT_KALEIDO.driftY, -400, 400),
     trail: clamp(c.trail, DEFAULT_KALEIDO.trail, 0, 1),
     sourceOpacity: clamp(c.sourceOpacity, DEFAULT_KALEIDO.sourceOpacity, 0, 1),
+    bloomSwing: clamp(c.bloomSwing, DEFAULT_KALEIDO.bloomSwing, 0, 1),
+    bloomPeriod: clamp(c.bloomPeriod, DEFAULT_KALEIDO.bloomPeriod, 0.5, 120),
+    swirlSwing: clamp(c.swirlSwing, DEFAULT_KALEIDO.swirlSwing, 0, 180),
+    swirlPeriod: clamp(c.swirlPeriod, DEFAULT_KALEIDO.swirlPeriod, 0.5, 120),
+    orbitRadius: clamp(c.orbitRadius, DEFAULT_KALEIDO.orbitRadius, 0, 400),
+    orbitPeriod: clamp(c.orbitPeriod, DEFAULT_KALEIDO.orbitPeriod, 0.5, 120),
+    motionWander: clamp(c.motionWander, DEFAULT_KALEIDO.motionWander, 0, 1),
     backgroundColor: isHexColor(c.backgroundColor) ? c.backgroundColor : DEFAULT_KALEIDO.backgroundColor,
     tintColor: isHexColor(c.tintColor) ? c.tintColor : DEFAULT_KALEIDO.tintColor,
     tintStrength: clamp(c.tintStrength, DEFAULT_KALEIDO.tintStrength, 0, 1),

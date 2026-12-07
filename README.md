@@ -245,17 +245,26 @@ for the product decision and incremental architecture direction.
   mirroring, spiral twist, whole-mandala spin, a fixed center stamp or
   drifting sources that respawn at a set interval, source scale and variation,
   GIF speed, the feedback transform (bloom, swirl, drift, trail persistence,
-  source opacity), and the look: background, feedback tint, and trail
-  desaturation. Seeded, deterministic replay: the live preview advances the
+  source opacity), seeded motion (bloom swing that can breathe between
+  blooming out and imploding, swirl swing that can reverse direction, and an
+  orbiting zoom center for off-axis nautilus spirals, each with its own period
+  plus a shared Wander that mixes in a seeded harmonic; every oscillator
+  repeats exactly each period, so an export of whole periods loops its
+  motion), and the look: background, feedback tint, and trail desaturation. Seeded, deterministic replay: the live preview advances the
   running mandala and applies edits to it, while exports replay from an empty
   frame at time 0 with the same seeded sequence. Static images and animated
   GIFs are accepted, and sources are embedded in projects.
 
-  Kaleidoscope has a GPU reference look (ping-pong render targets with float
-  precision for clean long trails) and a Canvas 2D fallback with the same
-  symmetry, staging, and timing but a lesser trail (8-bit banding, no
-  per-pixel desaturation control). An export uses the same renderer as the
-  live canvas.
+  The feedback runs through the fold: every pixel reads from the unit wedge,
+  so content that swirls or drifts out of one wedge flows into its mirrored
+  neighbours and the mandala recursively composes itself. Kaleidoscope has a
+  GPU reference look that folds per pixel, with half-float trails under WebGL2
+  (the desktop app) and dithered 8-bit trails under WebGPU, both of which fade
+  dim pixels at the true trail rate. The Canvas 2D fallback has the same
+  symmetry, staging, and timing but a lesser trail (8-bit banding, a faint
+  residue in dim trails, possible faint seams between wedges, no per-pixel
+  desaturation control). An export uses the same renderer as the live
+  canvas.
 - **GIF Voronoi** — divide the flat output stage into a seeded organic cell
   field and populate it from a sortable folder library of GIFs. Configure cell
   density, irregularity, animated point drift, occupancy,
@@ -437,6 +446,11 @@ Format version 19 adds the GIF Kaleidoscope library and settings. It is
 otherwise identical to V18; earlier files open with an empty kaleidoscope
 library and default settings, and older builds refuse V19 files rather than
 silently dropping them.
+
+Format version 20 adds GIF Kaleidoscope's seeded motion oscillators (bloom
+swing, swirl swing, center orbit, their periods, and Wander). It is otherwise
+identical to V19; earlier files open with motion off, and older builds refuse
+V20 files rather than silently dropping it.
 
 Projects also record the mode that was active when saved, and opening one
 switches to that mode. The field is optional: files saved before it existed

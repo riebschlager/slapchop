@@ -152,25 +152,63 @@ export function resolveKaleidoStamps(config: KaleidoConfig, assetCount: number, 
 
 /** Affine transform + decay the previous output receives in one step. */
 export interface KaleidoFeedbackTransform {
-  /** Multiplicative zoom for this step (per-second bloom^(1/fps)). */
+  /** Multiplicative zoom for this step (per-second bloom^(1/fps), modulated). */
   zoom: number;
   /** Radians for this step. */
   rotation: number;
   /** Design units for this step. */
   offsetX: number;
   offsetY: number;
+  /** Center of the zoom and rotation, design units from the frame center. */
+  centerX: number;
+  centerY: number;
   /** Multiplicative brightness kept for this step (trail^(1/fps)). */
   trail: number;
 }
 
-export function resolveKaleidoFeedback(config: KaleidoConfig): KaleidoFeedbackTransform {
+export type KaleidoOscillatorChannel = 'bloom' | 'swirl' | 'orbitX' | 'orbitY';
+
+const OSCILLATOR_CHANNEL: Record<KaleidoOscillatorChannel, number> = { bloom: 1, swirl: 2, orbitX: 3, orbitY: 4 };
+
+/**
+ * A seeded oscillator in [-1, 1]: a sine with a seeded phase, mixed by
+ * `motionWander` with a seeded 2nd or 3rd harmonic. Both terms complete whole
+ * cycles every `period` seconds, so the value repeats exactly — an export
+ * whose duration is a multiple of the period loops its motion. Pure in
+ * `(config.seed, channel, t)`, like every other structural decision.
+ */
+export function kaleidoOscillator(
+  config: KaleidoConfig,
+  channel: KaleidoOscillatorChannel,
+  t: number,
+  period: number
+): number {
+  const rand = createPrng(hashInt(config.seed, OSCILLATOR_CHANNEL[channel], 0x05c1));
+  const phase = rand();
+  const harmonic = rand() < 0.5 ? 2 : 3;
+  const harmonicPhase = rand();
+  const cycles = t / period;
+  const w = config.motionWander;
+  return (1 - w) * Math.sin(TWO_PI * (cycles + phase)) + w * Math.sin(TWO_PI * (harmonic * cycles + harmonicPhase));
+}
+
+/** The feedback transform of one step; the oscillators read the step's time. */
+export function resolveKaleidoFeedback(config: KaleidoConfig, step = 0): KaleidoFeedbackTransform {
   const dt = 1 / KALEIDO_SIM_FPS;
+  const t = step * dt;
   const DEG = Math.PI / 180;
+  const logBloom = Math.log(config.bloom)
+    + (config.bloomSwing > 0 ? config.bloomSwing * kaleidoOscillator(config, 'bloom', t, config.bloomPeriod) : 0);
+  const swirl = config.swirl
+    + (config.swirlSwing > 0 ? config.swirlSwing * kaleidoOscillator(config, 'swirl', t, config.swirlPeriod) : 0);
+  const orbit = config.orbitRadius;
   return {
-    zoom: Math.pow(config.bloom, dt),
-    rotation: config.swirl * DEG * dt,
+    zoom: Math.exp(logBloom * dt),
+    rotation: swirl * DEG * dt,
     offsetX: config.driftX * dt,
     offsetY: config.driftY * dt,
+    centerX: orbit > 0 ? orbit * kaleidoOscillator(config, 'orbitX', t, config.orbitPeriod) : 0,
+    centerY: orbit > 0 ? orbit * kaleidoOscillator(config, 'orbitY', t, config.orbitPeriod) : 0,
     trail: Math.pow(config.trail, dt)
   };
 }
@@ -187,6 +225,6 @@ export function resolveKaleidoStep(config: KaleidoConfig, assetCount: number, st
   return {
     time: step / KALEIDO_SIM_FPS,
     stamps: resolveKaleidoStamps(config, assetCount, step),
-    feedback: resolveKaleidoFeedback(config)
+    feedback: resolveKaleidoFeedback(config, step)
   };
 }

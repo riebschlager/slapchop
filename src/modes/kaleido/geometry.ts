@@ -23,18 +23,49 @@ export function resolveWedgeGeometry(config: KaleidoConfig): KaleidoWedgeGeometr
 }
 
 /**
- * Rotation (radians) placing the unit cell's bisector for `segmentIndex` at
- * time `t` (seconds into the replay session). Pure, so the Canvas 2D
- * fallback, the GPU pass 2, and structural-parity tests all agree.
+ * Fold an angle (radians, around the center) into the unit cell, so every
+ * point of the field reads from the one wedge the feedback is computed in.
+ * Without mirroring, segments are plain rotated copies; with mirroring, the
+ * reflection lines sit at the cell edges (±cellAngle / 2) and every
+ * `segmentAngle / 2` after them, so the fold is continuous across each seam.
+ * The GPU feedback shader's `foldCell` is the per-pixel twin of this function.
  */
-export function segmentRotation(
-  geometry: KaleidoWedgeGeometry,
-  config: KaleidoConfig,
-  segmentIndex: number,
-  t: number
-): number {
-  const DEG = Math.PI / 180;
-  return segmentIndex * geometry.segmentAngle + config.spin * DEG * t;
+export function foldAngle(geometry: KaleidoWedgeGeometry, theta: number): number {
+  const seg = geometry.segmentAngle;
+  let phi = theta - seg * Math.floor(theta / seg + 0.5);
+  if (geometry.mirrored && Math.abs(phi) > seg / 4) phi = Math.sign(phi) * seg / 2 - phi;
+  return phi;
+}
+
+/** One copy of the unit cell that tiles the field: rotate, after an optional y flip. */
+export interface KaleidoWedgeCopy {
+  rotation: number;
+  mirrored: boolean;
+}
+
+/**
+ * The copies of the unit cell that tile the circle — the inverse of
+ * `foldAngle`. A plain copy at `rotation` maps cell angle `a` to
+ * `rotation + a`; a mirrored copy maps it to `rotation - a`. The Canvas 2D
+ * fallback draws these; the GPU folds per pixel instead.
+ */
+export function wedgeCopies(geometry: KaleidoWedgeGeometry): KaleidoWedgeCopy[] {
+  const segments = Math.round((Math.PI * 2) / geometry.segmentAngle);
+  const copies: KaleidoWedgeCopy[] = [];
+  for (let i = 0; i < segments; i++) {
+    copies.push({ rotation: i * geometry.segmentAngle, mirrored: false });
+    if (geometry.mirrored) copies.push({ rotation: (i + 0.5) * geometry.segmentAngle, mirrored: true });
+  }
+  return copies;
+}
+
+/**
+ * Whole-mandala rotation (radians) at time `t` (seconds into the replay
+ * session). Applied only when the field is shown, never fed back, so spin is
+ * independent of the feedback swirl.
+ */
+export function mandalaRotation(config: KaleidoConfig, t: number): number {
+  return config.spin * (Math.PI / 180) * t;
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { CanvasSize } from '../../lib/canvasSize';
 import { getGifFrameIndexAtTime } from '../../lib/gifUtils';
-import { applySpiral, cellSideFor, resolveWedgeGeometry, segmentRotation } from './geometry';
+import { applySpiral, cellSideFor, mandalaRotation, resolveWedgeGeometry, wedgeCopies } from './geometry';
 import type { KaleidoAsset, KaleidoConfig } from './model';
 import { resolveKaleidoStep } from './plan';
 import { KaleidoSession, MAX_CHECKPOINTS, type KaleidoSessionHooks } from './timeline';
@@ -37,12 +37,15 @@ interface CellCheckpoint {
  * Canvas 2D feedback kaleidoscope — the lesser fallback (same shared
  * semantics, different fidelity as GIF Glitch; see
  * docs/architecture/kaleido-feedback.md). It executes the identical plan and
- * session as the GPU renderer: pass 1 draws the previous cell back onto a
- * fresh buffer through the step's transform with `globalAlpha` as the trail,
- * then stamps the sources clipped to the unit wedge; pass 2 instances the
- * cell N-fold with mirror and rotation. Trail tint and desaturation are
- * approximated (or skipped where `ctx.filter` is unavailable), and 8-bit
- * blending bands faster than the GPU's reference look.
+ * session as the GPU renderer. Pass 1 builds the unit wedge — the previous
+ * field through the step's transform with `globalAlpha` as the trail, then the
+ * stamps, all clipped to the wedge — and tiles it into a fresh field with
+ * `wedgeCopies`, the inverse of the GPU's per-pixel fold, so the mirrored
+ * copies feed back into each other the same way. Pass 2 shows the field
+ * rotated by the spin. Trail tint and desaturation are approximated (or
+ * skipped where `ctx.filter` is unavailable), 8-bit blending bands faster and
+ * leaves a faint residue the GPU's dithered or float field does not, and the
+ * clipped copies can show faint seams the per-pixel fold avoids.
  */
 export class Kaleido2dRenderer {
   private readonly session: KaleidoSession;
@@ -50,6 +53,8 @@ export class Kaleido2dRenderer {
   private cell = 0;
   private cellRead: HTMLCanvasElement | null = null;
   private cellWrite: HTMLCanvasElement | null = null;
+  /** The unit wedge of the step being built, before it is tiled. */
+  private wedge: HTMLCanvasElement | null = null;
   private checkpoints: CellCheckpoint[] = [];
 
   /** Reused per render call; each caller gets this canvas back. */
@@ -59,8 +64,6 @@ export class Kaleido2dRenderer {
   private height = 0;
   private frameInputs: { config: KaleidoConfig; assets: readonly KaleidoAsset[] } = { config: null!, assets: [] };
   private frameDesign: CanvasSize = { width: 1080, height: 1920 };
-  private stampKey = '';
-  private instanceKey = '';
 
   constructor(live: boolean) {
     this.session = new KaleidoSession(live);
@@ -125,16 +128,16 @@ export class Kaleido2dRenderer {
     this.height = height;
     this.cellRead = makeCell(side);
     this.cellWrite = makeCell(side);
+    this.wedge = makeCell(side);
     this.output.width = width;
     this.output.height = height;
     this.clearCell();
-    this.stampKey = '';
-    this.instanceKey = '';
   }
 
   private releaseSurfaces(): void {
     this.cellRead = null;
     this.cellWrite = null;
+    this.wedge = null;
     this.checkpoints = [];
     this.cell = 0;
   }
@@ -148,41 +151,48 @@ export class Kaleido2dRenderer {
 
   // ------------------------------------------------------------------ pass 1
 
-  /** Composite one step: transform + decay the previous cell, stamp the sources. */
+  /** Composite one step: build the unit wedge, then tile it into the next field. */
   private stepCell(step: number, time: number): void {
-    if (!this.cellRead || !this.cellWrite) return;
+    if (!this.cellRead || !this.cellWrite || !this.wedge) return;
     const { config, assets } = this.frameInputs;
-    const ctx = this.cellWrite.getContext('2d');
-    if (!ctx) return;
+    const ctx = this.wedge.getContext('2d');
+    const out = this.cellWrite.getContext('2d');
+    if (!ctx || !out) return;
     const plan = resolveKaleidoStep(config, assets.length, step);
+    const geometry = resolveWedgeGeometry(config);
     const c = this.cell / 2;
+    const px = this.width / this.frameDesign.width;
+    const py = this.height / this.frameDesign.height;
 
-    // The previous cell through the step's transform, faded by the trail.
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, this.cell, this.cell);
-    ctx.globalAlpha = plan.feedback.trail;
     ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, this.cell, this.cell);
+    ctx.save();
+    // No angular bleed: neighbouring copies share each edge exactly, and the
+    // additive tiling below sums their complementary anti-aliased coverage
+    // back to one layer. Any overlap would be fed back every step and grow
+    // into bright spokes.
+    ctx.beginPath();
+    ctx.moveTo(c, c);
+    ctx.arc(c, c, c * Math.SQRT2, -geometry.cellAngle / 2, geometry.cellAngle / 2);
+    ctx.closePath();
+    ctx.clip();
+
+    // The previous field through the step's transform, faded by the trail.
+    ctx.globalAlpha = plan.feedback.trail;
     if (config.trailDesaturate > 0) ctx.filter = `saturate(${Math.round((1 - config.trailDesaturate) * 100)}%)`;
-    ctx.translate(c + plan.feedback.offsetX * this.width / this.frameDesign.width,
-      c + plan.feedback.offsetY * this.height / this.frameDesign.height);
+    // Zoom and rotate around the (possibly orbiting) pivot, then offset.
+    const cx = c + plan.feedback.centerX * px;
+    const cy = c + plan.feedback.centerY * py;
+    ctx.translate(cx + plan.feedback.offsetX * px, cy + plan.feedback.offsetY * py);
     ctx.rotate(plan.feedback.rotation);
     ctx.scale(plan.feedback.zoom, plan.feedback.zoom);
-    ctx.translate(-c, -c);
-    if (this.cellRead) ctx.drawImage(this.cellRead, 0, 0);
+    ctx.translate(-cx, -cy);
+    ctx.drawImage(this.cellRead, 0, 0);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.filter = 'none';
 
-    // New stamps on top, clipped to the unit wedge.
-    const geometry = resolveWedgeGeometry(config);
-    ctx.save();
-    ctx.beginPath();
-    const pad = 1.5 / c;
-    ctx.moveTo(c, c);
-    ctx.arc(c, c, c, -geometry.cellAngle / 2 - pad, geometry.cellAngle / 2 + pad);
-    ctx.closePath();
-    ctx.clip();
-    const px = this.width / this.frameDesign.width;
-    const py = this.height / this.frameDesign.height;
+    // New stamps on top.
     for (const stamp of plan.stamps) {
       const asset = assets[stamp.assetIndex];
       if (!asset) continue;
@@ -200,6 +210,22 @@ export class Kaleido2dRenderer {
       ctx.restore();
     }
     ctx.restore();
+
+    // Tile the wedge into the next field. Copies only meet along shared
+    // edges, so adding them (premultiplied) is exact there.
+    out.setTransform(1, 0, 0, 1, 0, 0);
+    out.globalAlpha = 1;
+    out.globalCompositeOperation = 'source-over';
+    out.clearRect(0, 0, this.cell, this.cell);
+    out.globalCompositeOperation = 'lighter';
+    for (const copy of wedgeCopies(geometry)) {
+      out.setTransform(1, 0, 0, 1, c, c);
+      out.rotate(copy.rotation);
+      if (copy.mirrored) out.scale(1, -1);
+      out.drawImage(this.wedge, -c, -c);
+    }
+    out.setTransform(1, 0, 0, 1, 0, 0);
+    out.globalCompositeOperation = 'source-over';
 
     [this.cellRead, this.cellWrite] = [this.cellWrite, this.cellRead];
   }
@@ -224,30 +250,16 @@ export class Kaleido2dRenderer {
 
   // ------------------------------------------------------------------ pass 2
 
-  /** Instance the cell into every segment over the output canvas. */
+  /** Show the field over the output canvas, rotated by the spin. */
   private compose(config: KaleidoConfig, simT: number, width: number, height: number): HTMLCanvasElement {
     const ctx = this.output.getContext('2d');
     if (!ctx || !this.cellRead) return this.output;
-    const geometry = resolveWedgeGeometry(config);
-    const segments = Math.max(2, Math.round(config.segments));
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    for (let i = 0; i < segments; i++) {
-      const rotation = segmentRotation(geometry, config, i, simT);
-      ctx.save();
-      ctx.translate(width / 2, height / 2);
-      ctx.rotate(rotation);
-      ctx.drawImage(this.cellRead, -this.cell / 2, -this.cell / 2);
-      ctx.restore();
-      if (geometry.mirrored) {
-        ctx.save();
-        ctx.translate(width / 2, height / 2);
-        ctx.rotate(rotation);
-        ctx.scale(1, -1);
-        ctx.drawImage(this.cellRead, -this.cell / 2, -this.cell / 2);
-        ctx.restore();
-      }
-    }
+    ctx.translate(width / 2, height / 2);
+    ctx.rotate(mandalaRotation(config, simT));
+    ctx.drawImage(this.cellRead, -this.cell / 2, -this.cell / 2);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     return this.output;
   }
 }

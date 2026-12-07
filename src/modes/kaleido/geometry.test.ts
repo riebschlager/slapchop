@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applySpiral, resolveWedgeGeometry, segmentRotation } from './geometry';
+import { applySpiral, foldAngle, mandalaRotation, resolveWedgeGeometry, wedgeCopies } from './geometry';
 import { DEFAULT_KALEIDO, type KaleidoConfig } from './model';
 
 const config = (overrides: Partial<KaleidoConfig> = {}): KaleidoConfig =>
@@ -26,17 +26,57 @@ describe('resolveWedgeGeometry', () => {
   });
 });
 
-describe('segmentRotation', () => {
-  it('places segments at multiples of the segment angle', () => {
-    const geometry = resolveWedgeGeometry(config({ segments: 8, spin: 0 }));
-    expect(segmentRotation(geometry, config({ segments: 8, spin: 0 }), 0, 0)).toBe(0);
-    expect(segmentRotation(geometry, config({ segments: 8, spin: 0 }), 3, 0)).toBeCloseTo(3 * Math.PI / 4);
+describe('foldAngle', () => {
+  const sample = (g: ReturnType<typeof resolveWedgeGeometry>) =>
+    Array.from({ length: 41 }, (_, i) => (i / 40 - 0.5) * 0.98 * g.cellAngle);
+
+  it('is the identity inside the unit cell', () => {
+    for (const mirror of [false, true]) {
+      const g = resolveWedgeGeometry(config({ segments: 6, mirror }));
+      for (const a of sample(g)) expect(foldAngle(g, a)).toBeCloseTo(a, 10);
+    }
   });
 
-  it('adds the spin as a pure function of time', () => {
-    const geometry = resolveWedgeGeometry(config({ segments: 8, spin: 90 }));
-    const DEG = Math.PI / 180;
-    expect(segmentRotation(geometry, config({ segments: 8, spin: 90 }), 0, 2)).toBeCloseTo(180 * DEG);
+  it('always lands inside the unit cell', () => {
+    for (const segments of [2, 3, 7, 32]) {
+      for (const mirror of [false, true]) {
+        const g = resolveWedgeGeometry(config({ segments, mirror }));
+        for (let theta = -7; theta <= 7; theta += 0.013) {
+          expect(Math.abs(foldAngle(g, theta))).toBeLessThanOrEqual(g.cellAngle / 2 + 1e-9);
+        }
+      }
+    }
+  });
+
+  it('inverts every wedge copy, so the copies tile the circle the fold reads', () => {
+    for (const segments of [2, 5, 8, 32]) {
+      for (const mirror of [false, true]) {
+        const g = resolveWedgeGeometry(config({ segments, mirror }));
+        const copies = wedgeCopies(g);
+        expect(copies.length).toBe(mirror ? 2 * segments : segments);
+        for (const copy of copies) {
+          for (const a of sample(g)) {
+            const theta = copy.rotation + (copy.mirrored ? -a : a);
+            expect(foldAngle(g, theta)).toBeCloseTo(a, 9);
+          }
+        }
+      }
+    }
+  });
+
+  it('is continuous across mirrored seams', () => {
+    const g = resolveWedgeGeometry(config({ segments: 8, mirror: true }));
+    const seam = g.cellAngle / 2;
+    expect(foldAngle(g, seam - 1e-6)).toBeCloseTo(foldAngle(g, seam + 1e-6), 5);
+    const between = g.segmentAngle / 2;
+    expect(foldAngle(g, between - 1e-6)).toBeCloseTo(foldAngle(g, between + 1e-6), 5);
+  });
+});
+
+describe('mandalaRotation', () => {
+  it('is the spin as a pure function of time', () => {
+    expect(mandalaRotation(config({ spin: 0 }), 5)).toBe(0);
+    expect(mandalaRotation(config({ spin: 90 }), 2)).toBeCloseTo(Math.PI);
   });
 });
 

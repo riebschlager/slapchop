@@ -87,6 +87,24 @@ export default function KaleidoInspector() {
         <Slider size="sm" label="Source opacity" value={c.sourceOpacity} min={0} max={1} step={0.01} onChange={sourceOpacity => update({ sourceOpacity })} />
       </ControlSection>
 
+      <ControlSection sectionKey="Kaleido motion" title={<span>Motion</span>}>
+        <Slider size="sm" label="Bloom swing" value={c.bloomSwing} min={0} max={1} step={0.01} onChange={bloomSwing => update({ bloomSwing })} />
+        {c.bloomSwing > 0 && (
+          <Slider size="sm" label="Bloom period · s" value={c.bloomPeriod} min={0.5} max={120} step={0.5} scale="log" onChange={bloomPeriod => update({ bloomPeriod })} />
+        )}
+        <Slider size="sm" label="Swirl swing · °/s" value={c.swirlSwing} min={0} max={180} step={1} onChange={swirlSwing => update({ swirlSwing })} />
+        {c.swirlSwing > 0 && (
+          <Slider size="sm" label="Swirl period · s" value={c.swirlPeriod} min={0.5} max={120} step={0.5} scale="log" onChange={swirlPeriod => update({ swirlPeriod })} />
+        )}
+        <Slider size="sm" label="Center orbit" value={c.orbitRadius} min={0} max={400} step={5} onChange={orbitRadius => update({ orbitRadius })} />
+        {c.orbitRadius > 0 && (
+          <Slider size="sm" label="Orbit period · s" value={c.orbitPeriod} min={0.5} max={120} step={0.5} scale="log" onChange={orbitPeriod => update({ orbitPeriod })} />
+        )}
+        {(c.bloomSwing > 0 || c.swirlSwing > 0 || c.orbitRadius > 0) && (
+          <Slider size="sm" label="Wander" value={c.motionWander} min={0} max={1} step={0.01} onChange={motionWander => update({ motionWander })} />
+        )}
+      </ControlSection>
+
       <ControlSection sectionKey="Kaleido look" title={<span>Look</span>}>
         <label className="flex items-center justify-between text-[11px] text-ui-text-muted">
           Background
