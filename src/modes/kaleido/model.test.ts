@@ -90,3 +90,14 @@ describe('normalizeKaleido', () => {
     expect(normalizeKaleido(once)).toEqual(once);
   });
 });
+
+it('defaults to Slice and bounds Hybrid input, including nonfinite values', () => {
+  expect(normalizeKaleido({ stampSymmetry: 'whole' as never, orientation: 'random' as never,
+    innerRadius: NaN, hybridDrift: Infinity, fit: 0 as never })).toEqual(DEFAULT_KALEIDO);
+  expect(normalizeKaleido({ copies: 88, generations: 8, hybridScale: -1, innerRadius: -2,
+    generationInterval: 60, hybridDrift: 500 })).toMatchObject({
+    copies: 12, generations: 4, hybridScale: 0.05, innerRadius: 0.01, generationInterval: 10, hybridDrift: 400
+  });
+  expect(normalizeKaleido({ copies: 1, generations: 1.8, generationInterval: 0 }))
+    .toMatchObject({ copies: 2, generations: 2, generationInterval: 0.1 });
+});

@@ -131,3 +131,17 @@ describe('KaleidoSession (live mode)', () => {
     expect(hooks.executed).toHaveLength(MAX_LIVE_CATCHUP_STEPS);
   });
 });
+
+it('discards live checkpoints on a symmetry switch but keeps Hybrid scrubs running', () => {
+  const session = new KaleidoSession(true);
+  const hooks = recordingHooks();
+  session.advance(1, DEFAULT_KALEIDO, DESIGN, hooks);
+  session.advance(6, DEFAULT_KALEIDO, DESIGN, hooks);
+  expect(hooks.checkpoints).toEqual([150]);
+  const hybrid = { ...DEFAULT_KALEIDO, stampSymmetry: 'hybrid' as const };
+  session.advance(7, hybrid, DESIGN, hooks);
+  expect(hooks.checkpoints).toEqual([]);
+  expect(hooks.executed).toEqual([0]);
+  session.advance(7.1, { ...hybrid, copies: 9 }, DESIGN, hooks);
+  expect(hooks.executed).toEqual([0, 1, 2, 3]);
+});

@@ -92,6 +92,18 @@ export function applySpiral(config: KaleidoConfig, x: number, y: number): { x: n
 export function cellSideFor(config: KaleidoConfig, width: number, height: number, design: CanvasSize): number {
   const px = Math.max(width / design.width, height / design.height);
   const corner = Math.hypot(design.width, design.height) / 2 * px;
-  const stamp = config.sourceScale * DESIGN_SHORT_SIDE * (1 + config.scaleVariation) * px / 2;
+  // Hybrid stamps are composited after the fold. A fixed margin keeps size
+  // scrubs from resizing the field and restarting the generation clock.
+  const margin = config.stampSymmetry === 'hybrid' ? 0.25 : config.sourceScale * (1 + config.scaleVariation);
+  const stamp = margin * DESIGN_SHORT_SIDE * px / 2;
   return Math.min(4096, Math.ceil(2 * (corner + stamp + 2)));
+}
+
+export function radialCopy(config: KaleidoConfig, radius: number, index: number, time: number) {
+  const angle = index * 2 * Math.PI / config.copies;
+  const { x, y } = applySpiral(config, radius * Math.cos(angle), radius * Math.sin(angle));
+  const rotation = config.orientation === 'radial'
+    ? Math.atan2(y, x) + Math.PI / 2
+    : -mandalaRotation(config, time);
+  return { x, y, rotation };
 }

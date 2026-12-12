@@ -78,7 +78,7 @@ export class KaleidoSession {
     const clampedT = Math.max(0, t);
 
     const structureKey = this.live
-      ? `${design.width}x${design.height}`
+      ? `${design.width}x${design.height}|${config.stampSymmetry}`
       : `${design.width}x${design.height}|${JSON.stringify(config)}`;
     if (structureKey !== this.structureKey) {
       this.structureKey = structureKey;

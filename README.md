@@ -320,13 +320,32 @@ for the product decision and the plan for incremental changes.
 - **GIF Kaleidoscope.** Use feedback to turn a folder of GIFs into a
   continuous seeded mandala. Each step transforms the previous frame with
   zoom, swirl, drift, and trail decay. It mirrors the result into wedges
-  around a center. Each GIF stamp in the center adds to the pattern.
+  around a center. Load GIFs or stills in the Stack, then choose **Stamp
+  symmetry** in the Inspector.
 
-  Set a segment count from 2 to 32 and choose whether to mirror each segment.
-  Set spiral twist and mandala spin. Use a fixed center stamp or drifting
-  sources that respawn at a set interval. Set source scale, variation, and GIF
-  speed. The feedback controls include bloom, swirl, drift, trail persistence,
-  and source opacity.
+  - **Slice** is the original look and the default. The same wedge cuts both
+    fresh stamps and feedback. **Fixed center** plays the first source.
+    **Drifting sources** spawns images from the library with adjustable
+    lifetime, interval, speed, and size variation.
+  - **Hybrid** starts **Infinite Bloom**. Complete images cross wedge seams
+    and feed the next step's mirrored echoes. Each new ring takes the next
+    source in library order. **Seeded shuffle** rearranges each pass.
+    Copies in one ring play in sync. Older rings move outward and fade into
+    the feedback. **Upright** keeps subjects level as they orbit. **Radial**
+    points the top of each copy away from the center.
+
+  Hybrid starts with six copies per ring, up to three generations, and a new
+  ring every 1.6 seconds. The third ring arrives at 3.2 seconds. Set **Copies**
+  from 2 to 12 and **Active generations** from 1 to 4. **Inner radius** and
+  **Stamp size** (requested height) use fractions of the short side. **Fit**
+  shrinks images to leave room for neighbors on the same ring. Different
+  rings can overlap. For wide clips, reduce Stamp size or increase Drift speed
+  to separate the rings. Turn Fit off to let adjacent copies overlap.
+
+  **Drift speed** moves sources in design pixels per second. **Bloom** zooms
+  the feedback independently. Each look remembers its own size and drift.
+  **Segments** (2–32) and **Mirror wedges** set the feedback pattern. **Spiral**
+  twists source positions with distance. **Spin** rotates the displayed field.
 
   Seeded motion can make bloom alternate between expansion and contraction.
   Swirl swing can reverse direction. Center orbit moves the zoom center to
@@ -335,7 +354,8 @@ for the product decision and the plan for incremental changes.
   each period, so exports of whole periods loop its motion.
 
   Set the background, feedback tint, and trail desaturation. The live
-  preview applies edits to the running mandala. Exports start from an empty
+  preview applies slider edits to the running mandala. Switching stamp symmetry
+  or changing the library restarts the field. Exports start from an empty
   frame at time 0 and replay the same seeded sequence. This mode accepts
   static images and animated GIFs. Projects embed the sources.
 
@@ -510,7 +530,7 @@ projects keep their mapping defaults.
 
 ### Project format history
 
-Slapchop saves projects in format version 20 (V20). The changes below are
+Slapchop saves projects in format version 21 (V21). The changes below are
 additions to the previous format unless the entry describes a change in
 behavior. Builds that predate a format reject files in that format.
 
@@ -548,6 +568,10 @@ behavior. Builds that predate a format reject files in that format.
 - **V20.** This version adds GIF Kaleidoscope's seeded motion oscillators.
   These include bloom swing, swirl swing, center orbit, their periods, and
   **Wander**. Earlier files open with motion disabled.
+- **V21.** GIF Kaleidoscope adds Hybrid stamping and Infinite Bloom settings.
+  Earlier projects always open in Slice. V20 keeps its motion settings.
+  Projects embed the ordered sources and settings. Playback rebuilds the
+  rings and feedback from time zero.
 
 Projects also record which mode was active at save time. Slapchop activates
 that mode when you open the project. The field is optional. Files without it

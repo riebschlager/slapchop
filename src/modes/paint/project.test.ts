@@ -27,7 +27,7 @@ it('saves V16 with embedded sources, every stroke control, and original timing',
   useStore.getState().loadDocument({ ...initial, paint: { assets: [source], strokes: [painted] } });
   await saveProject();
   const payload = JSON.parse(await vi.mocked(saveBlob).mock.calls.at(-1)![0].text());
-  expect(payload.version).toBe(20);
+  expect(payload.version).toBe(21);
   expect(payload.paint.assets[0].src).toBeUndefined();
   const assetId = payload.paint.assets[0].assetId;
   expect(payload.assets[assetId].dataUrl).toBe('data:image/gif;base64,Z2lm');

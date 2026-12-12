@@ -8,7 +8,7 @@ vi.mock('../../lib/native', () => ({ saveBlob: vi.fn() }));
 const initial = getDocumentSnapshot();
 afterEach(() => { useStore.getState().loadDocument(initial); clearHistory(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-it('embeds and restores GIF Kaleidoscope sources and every control in V20', async () => {
+it('embeds and restores GIF Kaleidoscope sources and every control in V21', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ blob: async () => new Blob(['gif'], { type: 'image/gif' }) }));
   vi.stubGlobal('FileReader', class {
     result = 'data:image/gif;base64,Z2lm';
@@ -16,6 +16,8 @@ it('embeds and restores GIF Kaleidoscope sources and every control in V20', asyn
     readAsDataURL() { this.onload?.(); }
   });
   const kaleido = normalizeKaleido({
+    stampSymmetry: 'hybrid', copies: 5, innerRadius: 0.21, orientation: 'radial', generations: 4,
+    generationInterval: 2.05, fit: false, hybridScale: 0.23, hybridDrift: 110,
     segments: 12, mirror: false, spiral: 33, spin: -12,
     sourceMode: 'drift', stampInterval: 0.6, sourceScale: 0.5, scaleVariation: 0.4,
     sourceLife: 6, drift: 120, shuffle: true, gifSpeed: 1.5,
@@ -34,7 +36,7 @@ it('embeds and restores GIF Kaleidoscope sources and every control in V20', asyn
   await saveProject();
   const blob = vi.mocked(saveBlob).mock.calls.at(-1)![0];
   const payload = JSON.parse(await blob.text());
-  expect(payload.version).toBe(20);
+  expect(payload.version).toBe(21);
   expect(payload.kaleidoAssets[0].src).toBeUndefined();
   const id = payload.kaleidoAssets[0].assetId;
   expect(payload.assets[id].dataUrl).toBe('data:image/gif;base64,Z2lm');
@@ -44,6 +46,11 @@ it('embeds and restores GIF Kaleidoscope sources and every control in V20', asyn
   ]);
   const restored = restoreProjectDocument(payload, materialized);
   expect(restored.kaleido).toEqual(kaleido);
+  const legacy = restoreProjectDocument({ ...payload, version: 20 }, materialized);
+  expect(legacy.kaleido).toMatchObject({
+    stampSymmetry: 'slice', copies: DEFAULT_KALEIDO.copies, orientation: 'upright',
+    bloomSwing: 0.45, orbitRadius: 120, sourceMode: 'drift', drift: 120
+  });
   expect(restored.kaleidoAssets).toEqual([
     { id: 'gif', name: 'test.gif', src: 'blob:restored', gifData },
     { id: 'still', name: 'test.png', src: 'blob:restored-still', gifData: undefined }
@@ -66,7 +73,7 @@ it('opens V19 with motion off, ignoring stray motion fields', () => {
     layers: [], polygonLayers: [], mesh3dLayers: [], flythroughAssets: [], ringsAssets: [], rings: initial.rings, tunnelAssets: [],
     gifVoronoiAssets: [], landscapeTerrainAssets: [], landscapeSkySources: [], gridAssets: [], grid: initial.grid,
     paint: { version: 1, assets: [], strokes: [] }, glitchAssets: [], glitch: initial.glitch, assets: {}, kaleidoAssets: [],
-    kaleido: { ...DEFAULT_KALEIDO, segments: 10, bloomSwing: 0.5, orbitRadius: 200 } } as never);
+    kaleido: { ...DEFAULT_KALEIDO, stampSymmetry: 'hybrid', segments: 10, bloomSwing: 0.5, orbitRadius: 200 } } as never);
   expect(restored.kaleido).toEqual({ ...DEFAULT_KALEIDO, segments: 10 });
 });
 
@@ -89,12 +96,19 @@ it('undoes and redoes kaleido controls and source removal', () => {
   clearHistory();
   useStore.getState().setAppMode('gif-kaleido');
   vi.advanceTimersByTime(400);
-  useStore.getState().updateKaleido({ segments: 16, trail: 0.95 });
+  useStore.getState().updateKaleido({ segments: 16, trail: 0.95, stampSymmetry: 'hybrid' });
   undo();
   expect(useStore.getState().kaleido).toEqual(initial.kaleido);
   redo();
   expect(useStore.getState().kaleido.segments).toBe(16);
-  vi.advanceTimersByTime(400);
+  for (const copies of [7, 8, 9]) {
+    useStore.getState().updateKaleido({ copies });
+    vi.advanceTimersByTime(200);
+  }
+  undo();
+  expect(useStore.getState().kaleido).toMatchObject({ stampSymmetry: 'hybrid', copies: 6 });
+  redo();
+  expect(useStore.getState().kaleido.copies).toBe(9);
   useStore.getState().removeKaleidoAsset('a');
   undo();
   expect(useStore.getState().kaleidoAssets).toHaveLength(1);

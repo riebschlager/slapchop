@@ -9,9 +9,8 @@ import {
   type WebGLRenderer
 } from 'pixi.js';
 import type { CanvasSize } from '../../../lib/canvasSize';
-import { getGifFrameIndexAtTime } from '../../../lib/gifUtils';
 import type { GifData } from '../../../types';
-import { applySpiral, cellSideFor, mandalaRotation, resolveWedgeGeometry } from '../geometry';
+import { cellSideFor, mandalaRotation, resolveWedgeGeometry } from '../geometry';
 import type { KaleidoAsset, KaleidoConfig } from '../model';
 import { resolveKaleidoStep } from '../plan';
 import { KaleidoSession, MAX_CHECKPOINTS, type KaleidoSessionHooks } from '../timeline';
@@ -43,8 +42,8 @@ interface CellCheckpoint {
  * on the frame: the step's GIF stamps are drawn unmasked into a stamp layer,
  * then KaleidoFeedbackPass folds every cell pixel into the unit wedge and
  * composites the stamp layer over the previous field (resampled through the
- * step's affine transform with the trail decay) at that folded point. The
- * field is therefore the full symmetric mandala, fed back into itself. Pass 2
+ * step's affine transform with the trail decay) at that folded point for Slice
+ * or at the original pixel for Hybrid. The complete field feeds back. Pass 2
  * shows it rotated by the spin.
  *
  * All structural decisions (stamps, transforms, wedge geometry) come from the
@@ -71,10 +70,10 @@ export class KaleidoGpuRenderer {
   /** Field storage format; undefined is Pixi's 8-bit default. */
   private readonly format: TEXTURE_FORMATS | undefined;
 
-  // This step's stamps, unmasked; the feedback pass reads them through the fold.
+  // This step's stamps, unmasked. Only Slice samples them through the fold.
   private stamps: RenderTexture | null = null;
   private readonly stampRoot = new Container();
-  private readonly stampSprite = new Sprite();
+  private readonly sprites: Sprite[] = [];
   private readonly copyContainer = new Container();
   private readonly copySprite = new Sprite();
   /** Rendered with `clear: true` to clear a target. */
@@ -90,12 +89,10 @@ export class KaleidoGpuRenderer {
     private readonly renderer: Renderer,
     live: boolean,
     private readonly gifTextures: (gif: GifData) => Texture[],
-    private readonly staticTexture: (src: string) => Texture | null
+    private readonly staticTexture: (src: string, image?: HTMLImageElement) => Texture | null
   ) {
     this.session = new KaleidoSession(live);
     this.format = fieldFormat(renderer);
-    this.stampSprite.anchor.set(0.5);
-    this.stampRoot.addChild(this.stampSprite);
     this.display.anchor.set(0.5);
     this.container.addChild(this.display);
   }
@@ -116,6 +113,7 @@ export class KaleidoGpuRenderer {
       this.ensureSurfaces(side, w, h);
       this.session.reset(Math.max(0, t), this.hooks());
     }
+    if (assets !== this.frameInputs.assets) this.session.reset(t, this.hooks());
     this.frameInputs = { config, assets };
     this.frameDesign = design;
     const simT = this.session.advance(t, config, design, this.hooks());
@@ -152,7 +150,7 @@ export class KaleidoGpuRenderer {
         this.copyTexture(candidate.texture, this.read);
         return candidate.step;
       },
-      step: (step, time) => this.stepCell(step, time),
+      step: step => this.stepCell(step),
       checkpoint: step => this.storeCheckpoint(step)
     };
   }
@@ -196,34 +194,38 @@ export class KaleidoGpuRenderer {
   // ------------------------------------------------------------------ pass 1
 
   /** Composite one step: stamp the sources, then fold + transform + decay the previous field. */
-  private stepCell(step: number, time: number): void {
+  private stepCell(step: number): void {
     if (!this.read || !this.write || !this.stamps) return;
     const { config, assets } = this.frameInputs;
-    const plan = resolveKaleidoStep(config, assets.length, step);
+    const plan = resolveKaleidoStep(config, assets, step);
     const c = this.cell / 2;
     const px = this.width / this.frameDesign.width;
     const py = this.height / this.frameDesign.height;
 
-    // This step's stamps, unmasked: the feedback pass reads this layer only
-    // through the fold, which is what confines them to the unit wedge.
-    this.renderer.render({ container: this.empty, target: this.stamps, clear: true });
+    // Batch in plan order. The renderer owns the textures, the pool only
+    // borrows them for this pass.
+    let count = 0;
     for (const stamp of plan.stamps) {
       const asset = assets[stamp.assetIndex];
-      if (!asset) continue;
-      const texture = this.textureFor(asset, config, time, stamp.phase);
+      const texture = asset.gifData ? this.gifTextures(asset.gifData)[stamp.frameIndex] : this.staticTexture(asset.src, asset.image);
       if (!texture) continue;
-      const spiraled = applySpiral(config, stamp.x, stamp.y);
-      this.stampSprite.texture = texture;
-      this.stampSprite.alpha = stamp.alpha;
-      this.stampSprite.rotation = stamp.rotation;
-      // Stamp `scale` is its design-space height; keep the source's aspect.
-      const aspect = texture.width / Math.max(1, texture.height);
-      const heightPx = stamp.scale * py;
-      this.stampSprite.scale.set(heightPx * aspect / texture.width, heightPx / texture.height);
-      this.stampSprite.position.set(c + spiraled.x * px, c + spiraled.y * py);
-      this.renderer.render({ container: this.stampRoot, target: this.stamps, clear: false });
+      if (count === this.sprites.length) {
+        const sprite = new Sprite();
+        sprite.anchor.set(0.5);
+        this.sprites.push(this.stampRoot.addChild(sprite));
+      }
+      const sprite = this.sprites[count++];
+      sprite.visible = true;
+      sprite.texture = texture;
+      sprite.alpha = stamp.alpha;
+      sprite.rotation = stamp.rotation;
+      const height = stamp.scale * py;
+      sprite.scale.set(height * stamp.aspect / texture.width, height / texture.height);
+      sprite.position.set(c + stamp.x * px, c + stamp.y * py);
     }
-    this.stampSprite.texture = Texture.EMPTY;
+    for (let i = count; i < this.sprites.length; i++) this.sprites[i].visible = false;
+    this.renderer.render({ container: this.stampRoot, target: this.stamps, clear: true });
+    for (let i = 0; i < count; i++) this.sprites[i].texture = Texture.EMPTY;
 
     // Inverse of the content transform around the (possibly orbiting) pivot:
     // content' = pivot + R(theta) * zoom * (content - pivot) + offset.
@@ -246,6 +248,7 @@ export class KaleidoGpuRenderer {
       tintStrength: config.tintStrength,
       segmentAngle: geometry.segmentAngle,
       mirrored: geometry.mirrored,
+      hybrid: config.stampSymmetry === 'hybrid',
       step,
       dither: this.format === undefined,
       feedback: this.read,
@@ -253,15 +256,6 @@ export class KaleidoGpuRenderer {
     });
 
     [this.read, this.write] = [this.write, this.read];
-  }
-
-  private textureFor(asset: KaleidoAsset, config: KaleidoConfig, time: number, phase: number): Texture | null {
-    if (asset.gifData) {
-      const sourceTime = time * config.gifSpeed + phase * asset.gifData.totalDurationMs / 1000;
-      const idx = getGifFrameIndexAtTime(asset.gifData, sourceTime, 1);
-      return idx < 0 ? null : this.gifTextures(asset.gifData)[idx] ?? null;
-    }
-    return this.staticTexture(asset.src);
   }
 
   private storeCheckpoint(step: number): void {

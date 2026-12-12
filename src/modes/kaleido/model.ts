@@ -5,6 +5,7 @@ export interface KaleidoAsset {
   name: string;
   src: string;
   gifData?: GifData;
+  image?: HTMLImageElement;
   width?: number;
   height?: number;
 }
@@ -22,6 +23,17 @@ export interface KaleidoConfig {
   spiral: number;
   /** Whole-mandala rotation, degrees per second. */
   spin: number;
+
+  // Infinite Bloom
+  stampSymmetry: 'slice' | 'hybrid';
+  copies: number;
+  innerRadius: number;
+  orientation: 'upright' | 'radial';
+  hybridScale: number;
+  hybridDrift: number;
+  generations: number;
+  generationInterval: number;
+  fit: boolean;
 
   // Source staging
   sourceMode: KaleidoSourceMode;
@@ -76,7 +88,20 @@ export interface KaleidoConfig {
   seed: number;
 }
 
+export const KALEIDO_COLLAGE_DEFAULTS = {
+  stampSymmetry: 'slice',
+  copies: 6,
+  innerRadius: 0.13,
+  hybridScale: 0.16,
+  hybridDrift: 95,
+  orientation: 'upright',
+  generations: 3,
+  generationInterval: 1.6,
+  fit: true
+} as const satisfies Partial<KaleidoConfig>;
+
 export const DEFAULT_KALEIDO: KaleidoConfig = {
+  ...KALEIDO_COLLAGE_DEFAULTS,
   segments: 8,
   mirror: true,
   spiral: 0,
@@ -132,6 +157,15 @@ export function normalizeKaleido(input: Partial<KaleidoConfig> | null = {}): Kal
   const c = input ?? {};
   const sourceMode: KaleidoSourceMode = c.sourceMode === 'drift' ? 'drift' : 'center';
   return {
+    stampSymmetry: c.stampSymmetry === 'hybrid' ? 'hybrid' : 'slice',
+    copies: Math.round(clamp(c.copies, DEFAULT_KALEIDO.copies, 2, 12)),
+    innerRadius: clamp(c.innerRadius, DEFAULT_KALEIDO.innerRadius, 0.01, 0.6),
+    orientation: c.orientation === 'radial' ? 'radial' : 'upright',
+    hybridScale: clamp(c.hybridScale, DEFAULT_KALEIDO.hybridScale, 0.05, 1.5),
+    hybridDrift: clamp(c.hybridDrift, DEFAULT_KALEIDO.hybridDrift, 0, 400),
+    generations: Math.round(clamp(c.generations, DEFAULT_KALEIDO.generations, 1, 4)),
+    generationInterval: clamp(c.generationInterval, DEFAULT_KALEIDO.generationInterval, 0.1, 10),
+    fit: typeof c.fit === 'boolean' ? c.fit : DEFAULT_KALEIDO.fit,
     segments: Math.round(clamp(c.segments, DEFAULT_KALEIDO.segments, 2, 32)),
     mirror: typeof c.mirror === 'boolean' ? c.mirror : DEFAULT_KALEIDO.mirror,
     spiral: clamp(c.spiral, DEFAULT_KALEIDO.spiral, -180, 180),

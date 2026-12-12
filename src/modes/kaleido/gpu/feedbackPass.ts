@@ -16,9 +16,9 @@ import {
  * pixel into the unit wedge (geometry.ts `foldAngle`), resamples the previous
  * field there through the step's inverse affine transform, applies the trail
  * decay, tint, and desaturation, and composites the step's stamp layer (read
- * at the same folded point) over it, premultiplied. Because every pixel reads
- * through the fold, the field is symmetric by construction and content that
- * swirls or drifts out of one wedge feeds back into its neighbours.
+ * at the folded point for Slice or original pixel for Hybrid) over it,
+ * premultiplied. Pixel centers already lie at half texels in vPos. Keep
+ * the extra half-texel offset only for the legacy Slice feedback pattern.
  *
  * The plumbing mirrors GIF Glitch's RegionPass (full-target quad, vPos in
  * target pixels, manual texel math) so the result does not depend on a
@@ -181,7 +181,7 @@ struct FeedbackUniforms {
   uInv0: vec4<f32>,
   uInv1: vec4<f32>,
   uLook: vec4<f32>, // trail, desaturate, tintStrength, dither (8-bit target)
-  uTint: vec4<f32>, // tint rgb, unused
+  uTint: vec4<f32>, // tint rgb, Hybrid
   uFold: vec4<f32>, // segment angle, mirrored, cell centre, step
 };
 
@@ -192,7 +192,7 @@ struct FeedbackUniforms {
 @fragment
 fn mainFragment(@location(0) vPos: vec2<f32>) -> @location(0) vec4<f32> {
   let u = feedbackUniforms;
-  let p = vPos + vec2<f32>(0.5, 0.5);
+  let p = select(vPos + vec2<f32>(0.5), vPos, u.uTint.w > 0.5);
   let q = foldCell(p, u.uFold);
   let src = vec2<f32>(
     u.uInv0.x * q.x + u.uInv0.y * q.y + u.uInv0.z,
@@ -202,7 +202,7 @@ fn mainFragment(@location(0) vPos: vec2<f32>) -> @location(0) vec4<f32> {
   let luma = dot(c.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
   c = vec4<f32>(mix(c.rgb, vec3<f32>(luma), u.uLook.y), c.a);
   c = vec4<f32>(mix(c.rgb, c.rgb * u.uTint.rgb, u.uLook.z), c.a);
-  let s = bilinearClear(uStamps, q);
+  let s = bilinearClear(uStamps, select(q, p, u.uTint.w > 0.5));
   let composite = s + c * u.uLook.x * (1.0 - s.a);
   if (u.uLook.w > 0.5) {
     return quantize8Dithered(composite, vPos, u.uFold.w);
@@ -228,7 +228,7 @@ uniform sampler2D uStamps;
 ${QUAD_GLSL_HELPERS}
 
 void main(void) {
-  vec2 p = vPos + vec2(0.5, 0.5);
+  vec2 p = uTint.w > 0.5 ? vPos : vPos + vec2(0.5);
   vec2 q = foldCell(p, uFold);
   vec2 src = vec2(
     uInv0.x * q.x + uInv0.y * q.y + uInv0.z,
@@ -238,7 +238,7 @@ void main(void) {
   float luma = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
   c = vec4(mix(c.rgb, vec3(luma), uLook.y), c.a);
   c = vec4(mix(c.rgb, c.rgb * uTint.rgb, uLook.z), c.a);
-  vec4 s = bilinearClear(uStamps, q);
+  vec4 s = bilinearClear(uStamps, uTint.w > 0.5 ? p : q);
   vec4 outColor = s + c * uLook.x * (1.0 - s.a);
   finalColor = uLook.w > 0.5 ? quantize8Dithered(outColor, vPos, uFold.w) : clamp(outColor, vec4(0.0), vec4(1.0));
 }
@@ -254,13 +254,14 @@ export interface FeedbackPassInput {
   /** Radians between segments, and whether each segment is mirrored. */
   segmentAngle: number;
   mirrored: boolean;
+  hybrid: boolean;
   /** Simulation step, seeding the 8-bit dither. */
   step: number;
   /** Dither-quantize to 8 bits; off for float targets, which keep the precision. */
   dither: boolean;
   /** The previous field; must not be the target. */
   feedback: RenderTexture;
-  /** This step's unfolded stamps; read through the same fold. */
+  /** This step's unfolded stamps; folded only for Slice. */
   stamps: RenderTexture;
 }
 
@@ -318,7 +319,7 @@ export class KaleidoFeedbackPass {
     u.uInv0.set([input.inv[0], input.inv[1], input.inv[2], 0]);
     u.uInv1.set([input.inv[3], input.inv[4], input.inv[5], 0]);
     u.uLook.set([input.trail, input.desaturate, input.tintStrength, input.dither ? 1 : 0]);
-    u.uTint.set([input.tint[0], input.tint[1], input.tint[2], 0]);
+    u.uTint.set([input.tint[0], input.tint[1], input.tint[2], input.hybrid ? 1 : 0]);
     // The step only seeds the dither; wrap it well inside f32's exact integers.
     u.uFold.set([input.segmentAngle, input.mirrored ? 1 : 0, size / 2, input.step % 1048576]);
     this.uniforms.update();

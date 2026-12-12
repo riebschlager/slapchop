@@ -1030,7 +1030,7 @@ export default function CanvasWorkspace({ canvasRef }: { canvasRef: RefObject<HT
       return;
     }
     if (appMode === 'gif-kaleido') {
-      if (files.length > 0) void useStore.getState().addKaleidoAssets(files);
+      if (files.length > 0) void useStore.getState().addKaleidoAssets(files).catch(error => window.alert(error instanceof Error ? error.message : 'Could not load Kaleidoscope sources.'));
       return;
     }
     if (appMode === 'rings') {

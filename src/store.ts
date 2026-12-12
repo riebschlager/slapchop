@@ -1,3 +1,4 @@
+import { decodeKaleidoStills } from './modes/kaleido/assets';
 import { normalizeAutopaint, type AutopaintSettings } from './modes/paint/autopaint';
 import { loadAnimatedGifAssets } from './lib/animatedGifAssets';
 import { DEFAULT_PAINT_SETTINGS, EMPTY_PAINT, normalizePaintSettings, type PaintAsset, type PaintDocument, type PaintSettings, type PaintStroke } from './modes/paint/model';
@@ -276,6 +277,19 @@ async function imageAssetsFromFiles(files: File[]): Promise<TunnelAsset[]> {
       height
     };
   }));
+}
+
+async function kaleidoAssetsFromFiles(files: File[]): Promise<KaleidoAsset[]> {
+  const assets = await imageAssetsFromFiles(files);
+  try {
+    return await decodeKaleidoStills(assets);
+  } catch (error) {
+    for (const asset of assets) {
+      URL.revokeObjectURL(asset.src);
+      for (const frame of asset.gifData?.frames ?? []) if ('close' in frame.image) frame.image.close();
+    }
+    throw error;
+  }
 }
 
 async function gifVoronoiAssetsFromFiles(files: File[]): Promise<GifVoronoiAsset[]> {
@@ -832,9 +846,9 @@ export const useStore = create<AppState>()(
         rings: { ...s.rings, seed: (s.rings.seed + 1) % 100000 }
       })),
 
-      replaceKaleidoAssets: async (files) => set({ kaleidoAssets: await imageAssetsFromFiles(files) }),
+      replaceKaleidoAssets: async (files) => set({ kaleidoAssets: await kaleidoAssetsFromFiles(files) }),
       addKaleidoAssets: async (files) => {
-        const assets = await imageAssetsFromFiles(files);
+        const assets = await kaleidoAssetsFromFiles(files);
         set(s => ({ kaleidoAssets: [...s.kaleidoAssets, ...assets] }));
       },
       removeKaleidoAsset: (id) => set(s => ({
@@ -979,6 +993,7 @@ export const useStore = create<AppState>()(
       // Coalesce rapid bursts (slider scrubs) into few history entries.
       handleSet: (handleSet) => {
         let lastTime = 0;
+        let scrub: { key: string; config: KaleidoConfig; time: number } | undefined;
         return (state, replace, currentState) => {
           const now = Date.now();
           // Completed gestures and stack/library operations remain separate undo steps.
@@ -995,6 +1010,25 @@ export const useStore = create<AppState>()(
             || previousPaint?.autopaint?.gesture !== currentState.paint?.autopaint?.gesture
             || previousPaint?.autopaint?.seed !== currentState.paint?.autopaint?.seed
             || previousPaint?.autopaint?.brush.pattern !== currentState.paint?.autopaint?.brush.pattern;
+          // Keep successive edits of one Kaleido slider together, even
+          // during a long scrub. A discrete edit or undo breaks the chain.
+          if (typeof state !== 'function' && state.kaleido && currentState.kaleido
+            && (state.kaleido !== currentState.kaleido || state.kaleidoAssets !== currentState.kaleidoAssets)) {
+            const before = state.kaleido;
+            const after = currentState.kaleido;
+            const changes: (keyof KaleidoConfig)[] = [];
+            let field: keyof KaleidoConfig;
+            for (field in before) if (before[field] !== after[field]) changes.push(field);
+            const key = changes[0];
+            const continuous = changes.length === 1 && typeof after[key] === 'number'
+              && state.kaleidoAssets === currentState.kaleidoAssets;
+            const merge = continuous && scrub?.config === before && scrub.key === key && now - scrub.time < 350;
+            scrub = continuous ? { key, config: after, time: now } : undefined;
+            if (!merge) handleSet(state, replace);
+            lastTime = 0;
+            return;
+          }
+          scrub = undefined;
           if (autoDiscreteChanged || paintStructureChanged || paintDiscreteChanged || now - lastTime >= 350) {
             lastTime = now;
             handleSet(state, replace);

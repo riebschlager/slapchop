@@ -6,13 +6,14 @@ import MasterFxPanel from '../../components/panels/MasterFxPanel';
 import { Dices } from 'lucide-react';
 import { useRendererStatus } from '../../hooks/useRendererStatus';
 import { useStore } from '../../store';
-import type { KaleidoSourceMode } from './model';
+import Segmented from '../../components/controls/Segmented';
 
 export default function KaleidoInspector() {
   const c = useStore(s => s.kaleido);
   const update = useStore(s => s.updateKaleido);
   const reseed = useStore(s => s.reseedKaleido);
   const assets = useStore(s => s.kaleidoAssets);
+  const hybrid = c.stampSymmetry === 'hybrid';
   const rendererStatus = useRendererStatus();
 
   return (
@@ -22,7 +23,8 @@ export default function KaleidoInspector() {
           <div>
             <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-ui-text">GIF Kaleidoscope</h2>
             <p className="mt-1 text-[10px] leading-relaxed text-ui-text-subtle">
-              {assets.length} source{assets.length === 1 ? '' : 's'} · {c.segments} wedge{c.segments === 1 ? '' : 's'}{c.mirror ? ' mirrored' : ''}
+              {assets.length} source{assets.length === 1 ? '' : 's'} · {c.segments * (c.mirror ? 2 : 1)} feedback wedges
+              {hybrid && <span className="block">{c.copies} copies per ring · up to {c.copies * c.generations} live</span>}
             </p>
           </div>
           <button
@@ -43,6 +45,12 @@ export default function KaleidoInspector() {
       </div>
 
       <ControlSection sectionKey="Kaleido symmetry" title={<span>Symmetry</span>}>
+        <div>
+          <p className="mb-1 text-[11px] text-ui-text-muted">Stamp symmetry</p>
+          <Segmented label="Stamp symmetry" variant="mode" value={c.stampSymmetry}
+            options={[{ value: 'slice', label: 'Slice' }, { value: 'hybrid', label: 'Hybrid' }]}
+            onChange={stampSymmetry => update({ stampSymmetry })} />
+        </div>
         <Slider size="sm" label="Segments" display={Math.round(c.segments)} value={c.segments} min={2} max={32} step={1} onChange={segments => update({ segments })} />
         <div className="flex items-center justify-between text-[11px] text-ui-text-muted">
           Mirror wedges
@@ -53,25 +61,45 @@ export default function KaleidoInspector() {
       </ControlSection>
 
       <ControlSection sectionKey="Kaleido source" title={<span>Source</span>}>
-        <Select
-          label="Stamping"
-          value={c.sourceMode}
-          onChange={sourceMode => update({ sourceMode: sourceMode as KaleidoSourceMode })}
-          options={[
-            { value: 'center', label: 'Fixed center stamp' },
-            { value: 'drift', label: 'Drifting sources' }
-          ]}
-        />
-        <Slider size="sm" label="Stamp size" value={c.sourceScale} min={0.05} max={1.5} step={0.01} onChange={sourceScale => update({ sourceScale })} />
-        <Slider size="sm" label="Size variation" value={c.scaleVariation} min={0} max={1} step={0.01} onChange={scaleVariation => update({ scaleVariation })} />
-        {c.sourceMode === 'drift' && (
+        {hybrid ? (
+          <>
+            <div>
+              <h3 className="text-xs font-semibold text-ui-text">Infinite Bloom</h3>
+              <p className="mt-1 text-[10px] leading-relaxed text-ui-text-subtle">
+                Each ring plays one source. Older rings drift outward and fade into folded echoes.
+              </p>
+            </div>
+            <Slider size="sm" label="Copies" value={c.copies} min={2} max={12} step={1} onChange={copies => update({ copies })} />
+            <Slider size="sm" label="Inner radius" value={c.innerRadius} min={0.01} max={0.6} step={0.01} onChange={innerRadius => update({ innerRadius })} />
+            <Select label="Orientation" value={c.orientation} onChange={orientation => update({ orientation })}
+              options={[{ value: 'upright', label: 'Upright' }, { value: 'radial', label: 'Radial · top faces out' }]} />
+            <Slider size="sm" label="Active generations" value={c.generations} min={1} max={4} step={1} onChange={generations => update({ generations })} />
+            <Slider size="sm" label="Generation interval · s" value={c.generationInterval} min={0.1} max={10} step={0.05} onChange={generationInterval => update({ generationInterval })} />
+            <div className="flex items-center justify-between text-[11px] text-ui-text-muted">
+              Fit
+              <Toggle checked={c.fit} onChange={fit => update({ fit })} title="Shrink stamps to avoid overlap within each ring" />
+            </div>
+          </>
+        ) : (
+          <Select label="Stamping" value={c.sourceMode} onChange={sourceMode => update({ sourceMode })}
+            options={[{ value: 'center', label: 'Fixed center stamp' }, { value: 'drift', label: 'Drifting sources' }]} />
+        )}
+        <Slider size="sm" label="Stamp size" value={hybrid ? c.hybridScale : c.sourceScale} min={0.05} max={1.5} step={0.01}
+          onChange={sourceScale => update(hybrid ? { hybridScale: sourceScale } : { sourceScale })} />
+        {!hybrid && <Slider size="sm" label="Size variation" value={c.scaleVariation} min={0} max={1} step={0.01} onChange={scaleVariation => update({ scaleVariation })} />}
+        {!hybrid && c.sourceMode === 'drift' && (
           <>
             <Slider size="sm" label="Spawn interval · s" value={c.stampInterval} min={0.05} max={2} step={0.05} onChange={stampInterval => update({ stampInterval })} />
             <Slider size="sm" label="Source lifetime · s" value={c.sourceLife} min={0.5} max={10} step={0.1} onChange={sourceLife => update({ sourceLife })} />
-            <Slider size="sm" label="Drift speed" value={c.drift} min={0} max={400} step={5} onChange={drift => update({ drift })} />
+          </>
+        )}
+        {(hybrid || c.sourceMode === 'drift') && (
+          <>
+            <Slider size="sm" label="Drift speed" value={hybrid ? c.hybridDrift : c.drift} min={0} max={400} step={5}
+              onChange={drift => update(hybrid ? { hybridDrift: drift } : { drift })} />
             <div className="flex items-center justify-between text-[11px] text-ui-text-muted">
               Seeded shuffle
-              <Toggle checked={c.shuffle} onChange={shuffle => update({ shuffle })} title="Pick sources at random instead of cycling the library" />
+              <Toggle checked={c.shuffle} onChange={shuffle => update({ shuffle })} title={hybrid ? 'Shuffle each pass through the library' : 'Pick sources at random instead of cycling the library'} />
             </div>
           </>
         )}

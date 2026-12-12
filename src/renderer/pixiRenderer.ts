@@ -536,11 +536,11 @@ export class PixiSceneRenderer {
       // Preview and export keep separate replay sessions: the live timeline
       // runs its own clock, while exports are a function of (t, document state).
       if (preview && !this.kaleidoPreview) {
-        this.kaleidoPreview = new KaleidoGpuRenderer(this.renderer, true, gif => this.getGifTextures(gif), src => this.getStaticTexture(src));
+        this.kaleidoPreview = new KaleidoGpuRenderer(this.renderer, true, gif => this.getGifTextures(gif), (src, image) => this.getStaticTexture(src, image));
         this.root.addChild(this.kaleidoPreview.container);
       }
       if (!preview && !this.kaleidoExport) {
-        this.kaleidoExport = new KaleidoGpuRenderer(this.renderer, false, gif => this.getGifTextures(gif), src => this.getStaticTexture(src));
+        this.kaleidoExport = new KaleidoGpuRenderer(this.renderer, false, gif => this.getGifTextures(gif), (src, image) => this.getStaticTexture(src, image));
         this.root.addChild(this.kaleidoExport.container);
       }
       const kaleido = preview ? this.kaleidoPreview! : this.kaleidoExport!;
@@ -1551,11 +1551,11 @@ export class PixiSceneRenderer {
     return this.glitchMotionTextures;
   }
 
-  private getStaticTexture(src?: string): Texture | null {
+  private getStaticTexture(src?: string, image?: HTMLImageElement): Texture | null {
     if (!src) return null;
     const cached = this.staticTextures.get(src);
     if (cached) return cached;
-    const img = getCachedImage(src);
+    const img = image ?? getCachedImage(src);
     if (!img) return null; // not decoded yet; retried next frame
     const tex = new Texture({ source: new ImageSource({ resource: img, autoGarbageCollect: false }) });
     this.staticTextures.set(src, tex);
@@ -1602,6 +1602,10 @@ export class PixiSceneRenderer {
     for (const asset of state.appMode === 'gif-glitch' ? state.glitchAssets : []) {
       gifs.add(asset.gifData);
       srcs.add(asset.src);
+    }
+    for (const asset of state.appMode === 'gif-kaleido' ? state.kaleidoAssets : []) {
+      if (asset.gifData) gifs.add(asset.gifData);
+      else srcs.add(asset.src);
     }
     for (const asset of state.appMode === 'rings' ? state.ringsAssets : []) {
       if (asset.gifData) gifs.add(asset.gifData);

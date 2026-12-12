@@ -12,6 +12,8 @@ import { isCheckpointStep, KaleidoSession, MAX_CHECKPOINTS } from './timeline';
  * per-step plan the session executes.
  */
 
+const library = (length: number) => Array.from({ length }, (_, i) => ({ id: String(i), name: 'still', src: 'still' }));
+
 const config = (overrides: Partial<KaleidoConfig> = {}): KaleidoConfig =>
   normalizeKaleido({ ...DEFAULT_KALEIDO, ...overrides });
 
@@ -63,8 +65,8 @@ describe('shared wedge geometry', () => {
 describe('shared step plan', () => {
   it('gives both renderers the same stamps and transforms for a step range', () => {
     const c = config({ sourceMode: 'drift', seed: 9, segments: 5 });
-    const plans = Array.from({ length: 90 }, (_, step) => resolveKaleidoStep(c, 3, step));
-    const again = Array.from({ length: 90 }, (_, step) => resolveKaleidoStep(c, 3, step));
+    const plans = Array.from({ length: 90 }, (_, step) => resolveKaleidoStep(c, library(3), step));
+    const again = Array.from({ length: 90 }, (_, step) => resolveKaleidoStep(c, library(3), step));
     expect(plans).toEqual(again);
     expect(plans.every(p => p.time === p.time)).toBe(true); // no NaNs
   });
@@ -87,4 +89,14 @@ describe('shared step plan', () => {
     const steps = Array.from({ length: KALEIDO_SIM_FPS * 60 }, (_, i) => i);
     expect(steps.filter(isCheckpointStep).length).toBe(Math.floor((steps.length - 1) / 150));
   });
+});
+
+it('keeps live Hybrid stamps independent of folds and Slice-only settings', () => {
+  const c = config({ stampSymmetry: 'hybrid', spin: 17, copies: 5 });
+  const assets = library(3);
+  const plan = resolveKaleidoStep(c, assets, 105);
+  expect(plan.stamps).toHaveLength(15);
+  expect(resolveKaleidoStep({ ...c, segments: 21, mirror: false, sourceMode: 'drift',
+    sourceLife: 1, scaleVariation: 1, stampInterval: 0.8 }, assets, 105)).toEqual(plan);
+  expect(cellSideFor(c, 540, 960, PORTRAIT)).toBe(cellSideFor({ ...c, hybridScale: 1.5 }, 540, 960, PORTRAIT));
 });

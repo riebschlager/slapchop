@@ -10,6 +10,8 @@ import {
   sourceSpawn
 } from './plan';
 
+const library = (length: number) => Array.from({ length }, (_, i) => ({ id: String(i), name: 'still', src: 'still' }));
+
 const config = (overrides: Partial<KaleidoConfig> = {}): KaleidoConfig =>
   ({ ...DEFAULT_KALEIDO, ...overrides });
 
@@ -47,11 +49,11 @@ describe('sourceSpawn', () => {
 
 describe('resolveKaleidoStamps', () => {
   it('returns nothing without assets', () => {
-    expect(resolveKaleidoStamps(config(), 0, 10)).toEqual([]);
+    expect(resolveKaleidoStamps(config(), library(0), 10)).toEqual([]);
   });
 
   it('stamps the center source every step', () => {
-    const stamps = resolveKaleidoStamps(config({ sourceMode: 'center' }), 2, 0);
+    const stamps = resolveKaleidoStamps(config({ sourceMode: 'center' }), library(2), 0);
     expect(stamps).toHaveLength(1);
     expect(stamps[0].x).toBe(0);
     expect(stamps[0].y).toBe(0);
@@ -61,27 +63,27 @@ describe('resolveKaleidoStamps', () => {
   it('keeps drift sources alive for their lifetime and moves them outward', () => {
     const c = config({ sourceMode: 'drift', stampInterval: 0.5, sourceLife: 2, drift: 100 });
     const born = Math.round(2 * 0.5 * KALEIDO_SIM_FPS); // spawn 2's birth step
-    const early = resolveKaleidoStamps(c, 3, born);
+    const early = resolveKaleidoStamps(c, library(3), born);
     const spawn2 = early.find(s => s.spawnIndex === 2);
     expect(spawn2).toBeDefined();
-    const later = resolveKaleidoStamps(c, 3, born + KALEIDO_SIM_FPS);
+    const later = resolveKaleidoStamps(c, library(3), born + KALEIDO_SIM_FPS);
     const moved = later.find(s => s.spawnIndex === 2)!;
     const dist = Math.hypot(moved.x, moved.y) - Math.hypot(spawn2!.x, spawn2!.y);
     expect(dist).toBeGreaterThan(0); // drifted outward
     // Dead after sourceLife seconds.
-    const dead = resolveKaleidoStamps(c, 3, born + 2 * KALEIDO_SIM_FPS + 1);
+    const dead = resolveKaleidoStamps(c, library(3), born + 2 * KALEIDO_SIM_FPS + 1);
     expect(dead.find(s => s.spawnIndex === 2)).toBeUndefined();
   });
 
   it('caps concurrent sources', () => {
     const c = config({ sourceMode: 'drift', stampInterval: 0.05, sourceLife: 10 });
-    const stamps = resolveKaleidoStamps(c, 4, 30 * 9);
+    const stamps = resolveKaleidoStamps(c, library(4), 30 * 9);
     expect(stamps.length).toBeLessThanOrEqual(MAX_ACTIVE_SOURCES);
   });
 
   it('wraps asset indices to the library', () => {
     const c = config({ sourceMode: 'drift', stampInterval: 0.5, shuffle: false });
-    const stamps = resolveKaleidoStamps(c, 2, Math.round(5 * 0.5 * KALEIDO_SIM_FPS));
+    const stamps = resolveKaleidoStamps(c, library(2), Math.round(5 * 0.5 * KALEIDO_SIM_FPS));
     for (const stamp of stamps) {
       expect(stamp.assetIndex).toBeGreaterThanOrEqual(0);
       expect(stamp.assetIndex).toBeLessThan(2);
@@ -90,8 +92,8 @@ describe('resolveKaleidoStamps', () => {
 
   it('is deterministic for the same inputs', () => {
     const c = config({ sourceMode: 'drift', seed: 3 });
-    const a = resolveKaleidoStamps(c, 4, 77);
-    const b = resolveKaleidoStamps(c, 4, 77);
+    const a = resolveKaleidoStamps(c, library(4), 77);
+    const b = resolveKaleidoStamps(c, library(4), 77);
     expect(a).toEqual(b);
   });
 });
@@ -194,19 +196,72 @@ describe('resolveKaleidoFeedback motion', () => {
 
   it('reaches the renderers through the step plan', () => {
     const c = config({ bloomSwing: 0.5, swirlSwing: 30, orbitRadius: 100 });
-    expect(resolveKaleidoStep(c, 1, 40).feedback).toEqual(resolveKaleidoFeedback(c, 40));
-    expect(resolveKaleidoStep(c, 1, 40).feedback).not.toEqual(resolveKaleidoStep(c, 1, 41).feedback);
+    expect(resolveKaleidoStep(c, library(1), 40).feedback).toEqual(resolveKaleidoFeedback(c, 40));
+    expect(resolveKaleidoStep(c, library(1), 40).feedback).not.toEqual(resolveKaleidoStep(c, library(1), 41).feedback);
   });
 });
 
 describe('resolveKaleidoStep', () => {
   it('exposes the step time in seconds', () => {
-    expect(resolveKaleidoStep(config(), 1, 45).time).toBeCloseTo(1.5);
+    expect(resolveKaleidoStep(config(), library(1), 45).time).toBeCloseTo(1.5);
   });
 
   it('changes when the config changes', () => {
-    const a = resolveKaleidoStep(config({ seed: 1 }), 2, 50);
-    const b = resolveKaleidoStep(config({ seed: 2 }), 2, 50);
+    const a = resolveKaleidoStep(config({ seed: 1 }), library(2), 50);
+    const b = resolveKaleidoStep(config({ seed: 2 }), library(2), 50);
     expect(a).not.toEqual(b);
+  });
+});
+
+describe('Infinite Bloom', () => {
+  const c = config({ stampSymmetry: 'hybrid', generationInterval: 0.35, copies: 2, hybridDrift: 90 });
+  const assets = library(4);
+  const at = (step: number) => resolveKaleidoStamps(c, assets, step);
+
+  it('uses the same rounded interval for indexing, age and retirement even hours in', () => {
+    expect(at(0)).toHaveLength(2);
+    expect(at(10)).toHaveLength(2);
+    expect(at(11)).toHaveLength(4);
+    expect(at(32)[0].alpha).toBeLessThan(1);
+    expect(at(33).map(s => s.spawnIndex)).toEqual([1, 1, 2, 2, 3, 3]);
+    const late = at(50000 * 11 + 4);
+    expect(late.map(s => s.assetIndex)).toEqual([2, 2, 3, 3, 0, 0]);
+    expect(late[4].x).toBeCloseTo(c.innerRadius * 1080 + 12);
+    expect(late[0].x - late[4].x).toBeCloseTo(66);
+  });
+
+  it('shuffles each pass repeatably without adjacent duplicates', () => {
+    const sequence = (seed: number, count = 4) => Array.from({ length: 40 }, (_, i) =>
+      resolveKaleidoStamps({ ...c, seed, shuffle: true }, library(count), i * 11).at(-1)?.assetIndex);
+    const ids = sequence(12);
+    expect(sequence(12)).toEqual(ids);
+    expect(sequence(7)).not.toEqual(ids);
+    for (let i = 0; i < ids.length; i += 4) expect(new Set(ids.slice(i, i + 4)).size).toBe(4);
+    for (const order of [ids, sequence(12, 2)]) {
+      expect(order.slice(1).every((id, i) => id !== order[i])).toBe(true);
+    }
+  });
+
+  it('bounds a single repeated still to 48 copies and supports an empty library', () => {
+    expect(resolveKaleidoStamps(c, [], 50)).toEqual([]);
+    const stamps = resolveKaleidoStamps({ ...c, copies: 12, generations: 4 }, library(1), 50);
+    expect(stamps).toHaveLength(48);
+    expect(stamps.every(s => s.assetIndex === 0 && s.frameIndex === -1)).toBe(true);
+  });
+
+  it('fits decoded diagonals and keeps copies in phase as the GIF advances', () => {
+    const frames = [0, 100].map(startTimeMs => ({
+      startTimeMs, endTimeMs: startTimeMs + 100, delayMs: 100, image: {} as HTMLCanvasElement
+    }));
+    const mixed = [{ ...assets[0], width: 10, height: 10,
+      gifData: { width: 400, height: 100, totalDurationMs: 200, frames } }, assets[1]];
+    const fit = { ...c, copies: 6 };
+    const stamps = resolveKaleidoStamps(fit, mixed, 0);
+    expect(stamps.every(s => s.phase === stamps[0].phase && s.frameIndex === stamps[0].frameIndex)).toBe(true);
+    expect(stamps[0].aspect).toBe(4);
+    expect(stamps[0].scale * Math.hypot(4, 1)).toBeCloseTo(0.95 * c.innerRadius * 1080);
+    expect(resolveKaleidoStamps(fit, mixed, 3)[0].frameIndex).not.toBe(stamps[0].frameIndex);
+    expect(resolveKaleidoStamps({ ...fit, fit: false }, mixed, 0)[0].scale).toBe(c.hybridScale * 1080);
+    expect(resolveKaleidoStamps(fit, mixed, 11).at(-1)?.frameIndex).toBe(-1);
   });
 });

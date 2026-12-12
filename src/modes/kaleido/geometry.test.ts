@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applySpiral, foldAngle, mandalaRotation, resolveWedgeGeometry, wedgeCopies } from './geometry';
+import { applySpiral, radialCopy, foldAngle, mandalaRotation, resolveWedgeGeometry, wedgeCopies } from './geometry';
 import { DEFAULT_KALEIDO, type KaleidoConfig } from './model';
 
 const config = (overrides: Partial<KaleidoConfig> = {}): KaleidoConfig =>
@@ -103,4 +103,17 @@ describe('applySpiral', () => {
     const p = applySpiral(c, 300, 400);
     expect(Math.hypot(p.x, p.y)).toBeCloseTo(500);
   });
+});
+
+it('seeds +x, cancels spin for Upright and faces outward after Spiral for Radial', () => {
+  const c = config({ spin: -45, copies: 4 });
+  expect(radialCopy(c, 200, 0, 2)).toEqual({ x: 200, y: 0, rotation: Math.PI / 2 });
+  expect(radialCopy(c, 200, 1, 2).y).toBeCloseTo(200);
+  const radial = config({ ...c, spiral: 90, orientation: 'radial' });
+  for (let i = 0; i < 4; i++) {
+    const { x, y, rotation } = radialCopy(radial, 480, i, 2);
+    expect(x).toBeCloseTo(480 * Math.cos(Math.PI / 4 + i * Math.PI / 2));
+    expect(Math.sin(rotation)).toBeCloseTo(x / 480);
+    expect(-Math.cos(rotation)).toBeCloseTo(y / 480);
+  }
 });

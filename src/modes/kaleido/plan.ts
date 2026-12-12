@@ -1,5 +1,7 @@
 import { DESIGN_SHORT_SIDE } from '../../lib/canvasSize';
-import { createPrng, hashInt, type KaleidoConfig } from './model';
+import { getGifFrameIndexAtTime } from '../../lib/gifUtils';
+import { applySpiral, radialCopy } from './geometry';
+import { type KaleidoAsset, createPrng, hashInt, type KaleidoConfig } from './model';
 
 /**
  * The pure per-step plan of the feedback kaleidoscope. Every structural
@@ -113,6 +115,8 @@ export function activeSources(config: KaleidoConfig, step: number): KaleidoSourc
 }
 
 export interface KaleidoStamp {
+  frameIndex: number;
+  aspect: number;
   spawnIndex: number;
   /** Wrapped library index, valid for the asset count passed in. */
   assetIndex: number;
@@ -127,9 +131,69 @@ export interface KaleidoStamp {
   phase: number;
 }
 
+function sample(asset: KaleidoAsset, config: KaleidoConfig, time: number, phase: number) {
+  const gif = asset.gifData;
+  const aspect = (gif?.width ?? asset.width ?? 1) / Math.max(1, gif?.height ?? asset.height ?? 1);
+  const frameIndex = gif
+    ? getGifFrameIndexAtTime(gif, time * config.gifSpeed + phase * gif.totalDurationMs / 1000)
+    : -1;
+  return { aspect, frameIndex, phase };
+}
+
+/** A seeded permutation per library pass. */
+function bloomIndex(config: KaleidoConfig, generation: number, count: number): number {
+  const slot = generation % count;
+  if (!config.shuffle || count < 2) return slot;
+  const pass = Math.floor(generation / count);
+  const random = createPrng(hashInt(config.seed, count === 2 ? 0 : pass, 0xb100));
+  const order = Array.from({ length: count }, (_, i) => i);
+  for (let i = count - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  // Fisher-Yates picks the last item on its first draw. Reconstruct just
+  // that draw to avoid consecutive repeats without replaying earlier passes.
+  if (count > 2 && pass > 0) {
+    const previousLast = Math.floor(createPrng(hashInt(config.seed, pass - 1, 0xb100))() * count);
+    if (order[0] === previousLast) [order[0], order[1]] = [order[1], order[0]];
+  }
+  return order[slot];
+}
+
+function infiniteBloom(config: KaleidoConfig, assets: readonly KaleidoAsset[], step: number): KaleidoStamp[] {
+  const interval = Math.max(1, Math.round(config.generationInterval * KALEIDO_SIM_FPS));
+  const newest = Math.floor(step / interval);
+  const time = step / KALEIDO_SIM_FPS;
+  const stamps: KaleidoStamp[] = [];
+  for (let i = Math.max(0, newest - config.generations + 1); i <= newest; i++) {
+    const ageSteps = step - i * interval;
+    const radius = config.innerRadius * DESIGN_SHORT_SIDE + config.hybridDrift * ageSteps / KALEIDO_SIM_FPS;
+    const assetIndex = bloomIndex(config, i, assets.length);
+    const phase = createPrng(hashInt(config.seed, i, 0x6b6c))();
+    const source = sample(assets[assetIndex], config, time, phase);
+    const spacing = 2 * radius * Math.sin(Math.PI / config.copies);
+    const requested = config.hybridScale * DESIGN_SHORT_SIDE;
+    const scale = config.fit ? Math.min(requested, 0.95 * spacing / Math.hypot(1, source.aspect)) : requested;
+    const remaining = config.generations * interval - ageSteps;
+    // Start the first ring immediately. Ease subsequent arrivals over 0.2 s
+    // and release the oldest over 0.4 s, shortening both for rapid cycles.
+    const arrival = i === 0 ? 1 : (ageSteps + 1) / Math.min(6, interval / 3);
+    const alpha = config.sourceOpacity * Math.min(1, arrival, remaining / Math.min(12, interval / 3));
+    for (let copy = 0; copy < config.copies; copy++) {
+      stamps.push({
+        ...source, ...radialCopy(config, radius, copy, time), spawnIndex: i, assetIndex, scale, alpha
+      });
+    }
+  }
+  return stamps;
+}
+
 /** Stamps to composite for one simulation step. */
-export function resolveKaleidoStamps(config: KaleidoConfig, assetCount: number, step: number): KaleidoStamp[] {
-  if (assetCount <= 0) return [];
+export function resolveKaleidoStamps(config: KaleidoConfig, assets: readonly KaleidoAsset[], step: number): KaleidoStamp[] {
+  const assetCount = assets.length;
+  if (!assetCount) return [];
+  const time = step / KALEIDO_SIM_FPS;
+  if (config.stampSymmetry === 'hybrid') return infiniteBloom(config, assets, step);
   return activeSources(config, step).map(spawn => {
     const elapsed = (step - spawn.bornStep) / KALEIDO_SIM_FPS;
     const angle = spawn.driftAngle + spawn.wobble * Math.sin(elapsed * spawn.wobbleSpeed + spawn.phase * TWO_PI);
@@ -140,12 +204,11 @@ export function resolveKaleidoStamps(config: KaleidoConfig, assetCount: number, 
     return {
       spawnIndex: spawn.spawnIndex,
       assetIndex: wrappedIndex,
-      x: spawn.baseX + Math.cos(angle) * radius,
-      y: spawn.baseY + Math.sin(angle) * radius,
+      ...applySpiral(config, spawn.baseX + Math.cos(angle) * radius, spawn.baseY + Math.sin(angle) * radius),
       scale: spawn.scale,
       rotation: spawn.rotation,
       alpha: config.sourceOpacity,
-      phase: spawn.phase
+      ...sample(assets[wrappedIndex], config, time, spawn.phase)
     };
   });
 }
@@ -221,10 +284,10 @@ export interface KaleidoStepPlan {
 }
 
 /** The full plan for one simulation step; the only thing renderers execute. */
-export function resolveKaleidoStep(config: KaleidoConfig, assetCount: number, step: number): KaleidoStepPlan {
+export function resolveKaleidoStep(config: KaleidoConfig, assets: readonly KaleidoAsset[], step: number): KaleidoStepPlan {
   return {
     time: step / KALEIDO_SIM_FPS,
-    stamps: resolveKaleidoStamps(config, assetCount, step),
+    stamps: resolveKaleidoStamps(config, assets, step),
     feedback: resolveKaleidoFeedback(config, step)
   };
 }

@@ -1,8 +1,9 @@
+import { decodeKaleidoStills } from '../modes/kaleido/assets';
 import { restorePaint, type SerializedPaint } from '../modes/paint/project';
 import { normalizeGrid, GridAsset, GridConfig } from '../modes/grid/model';
 import { normalizeGlitch, GlitchAsset, GlitchConfig } from '../modes/glitch/model';
 import { normalizeRings, RingsAsset, RingsConfig } from '../modes/rings/model';
-import { normalizeKaleido, withoutKaleidoMotion, KaleidoAsset, KaleidoConfig } from '../modes/kaleido/model';
+import { KALEIDO_COLLAGE_DEFAULTS, normalizeKaleido, withoutKaleidoMotion, KaleidoAsset, KaleidoConfig } from '../modes/kaleido/model';
 import { DocumentState, clearHistory, getDocumentSnapshot, useStore } from '../store';
 import { saveBlob } from './native';
 import { CanvasAspect, DEFAULT_CANVAS_ASPECT, isCanvasAspect } from './canvasSize';
@@ -266,6 +267,11 @@ interface ProjectFileV20 extends Omit<ProjectFileV19, 'version'> {
   version: 20;
 }
 
+// V21 separates whole radial stamps from folded feedback.
+interface ProjectFileV21 extends Omit<ProjectFileV20, 'version'> {
+  version: 21;
+}
+
 const APP_MODES: Record<AppMode, true> = {
   symmetry: true,
   polygon: true,
@@ -292,7 +298,7 @@ export function restoreProjectAppMode(payload: { version: number; appMode?: unkn
   return typeof mode === 'string' && Object.hasOwn(APP_MODES, mode) ? mode as AppMode : null;
 }
 
-type ProjectFile = ProjectFileV1 | ProjectFileV2 | ProjectFileV3 | ProjectFileV4 | ProjectFileV5 | ProjectFileV6 | ProjectFileV7 | ProjectFileV8 | ProjectFileV9 | ProjectFileV10 | ProjectFileV11 | ProjectFileV12 | ProjectFileV13 | ProjectFileV14 | ProjectFileV15 | ProjectFileV16 | ProjectFileV17 | ProjectFileV18 | ProjectFileV19 | ProjectFileV20;
+type ProjectFile = ProjectFileV1 | ProjectFileV2 | ProjectFileV3 | ProjectFileV4 | ProjectFileV5 | ProjectFileV6 | ProjectFileV7 | ProjectFileV8 | ProjectFileV9 | ProjectFileV10 | ProjectFileV11 | ProjectFileV12 | ProjectFileV13 | ProjectFileV14 | ProjectFileV15 | ProjectFileV16 | ProjectFileV17 | ProjectFileV18 | ProjectFileV19 | ProjectFileV20 | ProjectFileV21;
 type MaterializedAsset = { src: string; gifData?: Layer['gifData'] };
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -435,9 +441,9 @@ export async function saveProject(): Promise<void> {
   const kaleidoAssets = await Promise.all(doc.kaleidoAssets.map(async source => ({
     id: source.id, name: source.name, assetId: await assetIdFor(source.src, source.name)
   })));
-  const payload: ProjectFileV20 = {
+  const payload: ProjectFileV21 = {
     app: 'slapchop',
-    version: 20,
+    version: 21,
     paint,
     gridAssets,
     grid: doc.grid,
@@ -476,7 +482,7 @@ export async function saveProject(): Promise<void> {
 
 export async function openProject(file: File): Promise<void> {
   const payload = JSON.parse(await file.text()) as ProjectFile;
-  if (payload.app !== 'slapchop' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].includes(payload.version)) {
+  if (payload.app !== 'slapchop' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].includes(payload.version)) {
     throw new Error('Not a recognized slapchop project file.');
   }
 
@@ -493,6 +499,7 @@ export async function openProject(file: File): Promise<void> {
   let doc: DocumentState;
   try {
     doc = restoreProjectDocument(payload, materialized);
+    doc.kaleidoAssets = await decodeKaleidoStills(doc.kaleidoAssets);
   } catch (error) {
     for (const asset of materialized.values()) {
       URL.revokeObjectURL(asset.src);
@@ -682,7 +689,10 @@ export function restoreProjectDocument(
     glitch: normalizeGlitch(payload.version >= 16 && 'glitch' in payload ? payload.glitch : undefined),
     kaleidoAssets,
     kaleido: normalizeKaleido(payload.version >= 19 && 'kaleido' in payload
-      ? payload.version >= 20 ? payload.kaleido : withoutKaleidoMotion(payload.kaleido)
+      ? payload.version === 21 ? payload.kaleido : {
+        ...(payload.version === 19 ? withoutKaleidoMotion(payload.kaleido) : payload.kaleido),
+        ...KALEIDO_COLLAGE_DEFAULTS
+      }
       : undefined),
     ringsAssets,
     rings: normalizeRings(payload.version >= 7 && 'rings' in payload ? payload.rings : undefined),

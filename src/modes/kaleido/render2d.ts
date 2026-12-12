@@ -1,29 +1,16 @@
 import type { CanvasSize } from '../../lib/canvasSize';
-import { getGifFrameIndexAtTime } from '../../lib/gifUtils';
-import { applySpiral, cellSideFor, mandalaRotation, resolveWedgeGeometry, wedgeCopies } from './geometry';
+import { cellSideFor, mandalaRotation, resolveWedgeGeometry, wedgeCopies } from './geometry';
 import type { KaleidoAsset, KaleidoConfig } from './model';
 import { resolveKaleidoStep } from './plan';
 import { KaleidoSession, MAX_CHECKPOINTS, type KaleidoSessionHooks } from './timeline';
 
-// A tiny local image cache, mirroring renderer/render2d's: importing that
-// module here would create an import cycle, and static sources are the only
-// thing this fallback needs it for.
-const imageCache = new Map<string, HTMLImageElement>();
-function getCachedImage(src?: string): HTMLImageElement | null {
-  if (!src) return null;
-  let img = imageCache.get(src);
-  if (!img) {
-    img = new Image();
-    img.src = src;
-    imageCache.set(src, img);
-  }
-  return img.complete && img.naturalWidth > 0 ? img : null;
-}
-
-function makeCell(side: number): HTMLCanvasElement {
+function makeCell(side: number, live: boolean): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = side;
   canvas.height = side;
+  // Keep offline feedback on a stable raster path across repeated readbacks
+  // and checkpoint copies. Accelerated canvas can change rounding mid-replay.
+  if (!live) canvas.getContext('2d', { willReadFrequently: true });
   return canvas;
 }
 
@@ -39,9 +26,10 @@ interface CellCheckpoint {
  * docs/architecture/kaleido-feedback.md). It executes the identical plan and
  * session as the GPU renderer. Pass 1 builds the unit wedge — the previous
  * field through the step's transform with `globalAlpha` as the trail, then the
- * stamps, all clipped to the wedge — and tiles it into a fresh field with
+ * Slice stamps, all clipped to the wedge — and tiles it into a fresh field with
  * `wedgeCopies`, the inverse of the GPU's per-pixel fold, so the mirrored
- * copies feed back into each other the same way. Pass 2 shows the field
+ * copies feed back into each other. Hybrid draws whole stamps into that
+ * field after tiling and before swapping. Pass 2 shows the field
  * rotated by the spin. Trail tint and desaturation are approximated (or
  * skipped where `ctx.filter` is unavailable), 8-bit blending bands faster and
  * leaves a faint residue the GPU's dithered or float field does not, and the
@@ -58,14 +46,15 @@ export class Kaleido2dRenderer {
   private checkpoints: CellCheckpoint[] = [];
 
   /** Reused per render call; each caller gets this canvas back. */
-  private readonly output = makeCell(1);
+  private readonly output: HTMLCanvasElement;
 
   private width = 0;
   private height = 0;
   private frameInputs: { config: KaleidoConfig; assets: readonly KaleidoAsset[] } = { config: null!, assets: [] };
   private frameDesign: CanvasSize = { width: 1080, height: 1920 };
 
-  constructor(live: boolean) {
+  constructor(private readonly live: boolean) {
+    this.output = makeCell(1, live);
     this.session = new KaleidoSession(live);
   }
 
@@ -84,6 +73,7 @@ export class Kaleido2dRenderer {
       this.ensureSurfaces(side, w, h);
       this.session.reset(Math.max(0, t), this.hooks());
     }
+    if (assets !== this.frameInputs.assets) this.session.reset(t, this.hooks());
     this.frameInputs = { config, assets };
     this.frameDesign = design;
     const simT = this.session.advance(t, config, design, this.hooks());
@@ -116,7 +106,7 @@ export class Kaleido2dRenderer {
         ctx.drawImage(candidate.canvas, 0, 0);
         return candidate.step;
       },
-      step: step => this.stepCell(step, step / 30),
+      step: step => this.stepCell(step),
       checkpoint: step => this.storeCheckpoint(step)
     };
   }
@@ -126,9 +116,9 @@ export class Kaleido2dRenderer {
     this.cell = side;
     this.width = width;
     this.height = height;
-    this.cellRead = makeCell(side);
-    this.cellWrite = makeCell(side);
-    this.wedge = makeCell(side);
+    this.cellRead = makeCell(side, this.live);
+    this.cellWrite = makeCell(side, this.live);
+    this.wedge = makeCell(side, this.live);
     this.output.width = width;
     this.output.height = height;
     this.clearCell();
@@ -152,13 +142,13 @@ export class Kaleido2dRenderer {
   // ------------------------------------------------------------------ pass 1
 
   /** Composite one step: build the unit wedge, then tile it into the next field. */
-  private stepCell(step: number, time: number): void {
+  private stepCell(step: number): void {
     if (!this.cellRead || !this.cellWrite || !this.wedge) return;
     const { config, assets } = this.frameInputs;
     const ctx = this.wedge.getContext('2d');
     const out = this.cellWrite.getContext('2d');
     if (!ctx || !out) return;
-    const plan = resolveKaleidoStep(config, assets.length, step);
+    const plan = resolveKaleidoStep(config, assets, step);
     const geometry = resolveWedgeGeometry(config);
     const c = this.cell / 2;
     const px = this.width / this.frameDesign.width;
@@ -192,23 +182,22 @@ export class Kaleido2dRenderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.filter = 'none';
 
-    // New stamps on top.
-    for (const stamp of plan.stamps) {
-      const asset = assets[stamp.assetIndex];
-      if (!asset) continue;
-      const source = this.sourceFor(asset, config, time, stamp.phase);
-      if (!source) continue;
-      const spiraled = applySpiral(config, stamp.x, stamp.y);
-      const heightPx = stamp.scale * py;
-      const aspect = (asset.gifData?.width ?? asset.width ?? 1) / Math.max(1, asset.gifData?.height ?? asset.height ?? 1);
-      const widthPx = heightPx * aspect;
-      ctx.save();
-      ctx.globalAlpha = stamp.alpha;
-      ctx.translate(c + spiraled.x * px, c + spiraled.y * py);
-      ctx.rotate(stamp.rotation);
-      ctx.drawImage(source, -widthPx / 2, -heightPx / 2, widthPx, heightPx);
-      ctx.restore();
-    }
+    const drawStamps = (target: CanvasRenderingContext2D) => {
+      for (const stamp of plan.stamps) {
+        const asset = assets[stamp.assetIndex];
+        const source = asset.gifData ? asset.gifData.frames[stamp.frameIndex]?.image : asset.image;
+        if (!source) continue;
+        const height = stamp.scale * py;
+        const width = height * stamp.aspect;
+        target.save();
+        target.globalAlpha = stamp.alpha;
+        target.translate(c + stamp.x * px, c + stamp.y * py);
+        target.rotate(stamp.rotation);
+        target.drawImage(source, -width / 2, -height / 2, width, height);
+        target.restore();
+      }
+    };
+    if (config.stampSymmetry === 'slice') drawStamps(ctx);
     ctx.restore();
 
     // Tile the wedge into the next field. Copies only meet along shared
@@ -218,31 +207,29 @@ export class Kaleido2dRenderer {
     out.globalCompositeOperation = 'source-over';
     out.clearRect(0, 0, this.cell, this.cell);
     out.globalCompositeOperation = 'lighter';
+    // Only the +x wedge has pixels. Include a transparent border for
+    // bilinear filtering when rotating its axis-aligned bounds.
+    const left = Math.max(0, Math.floor(c) - 2);
+    const top = Math.max(0, Math.floor(c - c * Math.tan(geometry.cellAngle / 2)) - 2);
+    const w = this.cell - left;
+    const h = this.cell - 2 * top;
     for (const copy of wedgeCopies(geometry)) {
       out.setTransform(1, 0, 0, 1, c, c);
       out.rotate(copy.rotation);
       if (copy.mirrored) out.scale(1, -1);
-      out.drawImage(this.wedge, -c, -c);
+      out.drawImage(this.wedge, left, top, w, h, left - c, top - c, w, h);
     }
     out.setTransform(1, 0, 0, 1, 0, 0);
     out.globalCompositeOperation = 'source-over';
 
+    if (config.stampSymmetry === 'hybrid') drawStamps(out);
     [this.cellRead, this.cellWrite] = [this.cellWrite, this.cellRead];
-  }
-
-  private sourceFor(asset: KaleidoAsset, config: KaleidoConfig, time: number, phase: number): CanvasImageSource | null {
-    if (asset.gifData) {
-      const sourceTime = time * config.gifSpeed + phase * asset.gifData.totalDurationMs / 1000;
-      const idx = getGifFrameIndexAtTime(asset.gifData, sourceTime, 1);
-      return idx < 0 ? null : asset.gifData.frames[idx]?.image ?? null;
-    }
-    return getCachedImage(asset.src);
   }
 
   private storeCheckpoint(step: number): void {
     if (!this.cellRead) return;
     if (this.checkpoints.length >= MAX_CHECKPOINTS) this.checkpoints.shift();
-    const copy = makeCell(this.cell);
+    const copy = makeCell(this.cell, this.live);
     const ctx = copy.getContext('2d');
     if (ctx) ctx.drawImage(this.cellRead, 0, 0);
     this.checkpoints.push({ step, canvas: copy });

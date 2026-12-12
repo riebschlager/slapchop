@@ -79,7 +79,7 @@ export default function KaleidoLibrary() {
         )}
       </div>
       <p className="text-[10px] leading-relaxed text-ui-text-subtle">
-        Choosing a folder replaces this library. Sources stamp into the wedge and bloom outward as the frame feeds back into itself.
+        Choosing a folder replaces this library. Hybrid cycles through the library one ring at a time. Slice uses the first source at Fixed center or cycles through sources with Drift. Enable Seeded shuffle to vary the order.
       </p>
       {assets.map((asset, i) => (
         <div key={asset.id} className="flex items-center gap-2 rounded border border-ui-border bg-ui-surface p-2">
