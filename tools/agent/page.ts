@@ -1,7 +1,7 @@
 import { getDocumentSnapshot, useStore } from '../../src/store';
 import { createProjectBlob, openProject } from '../../src/lib/project';
 import { exportGif } from '../../src/lib/gifExport';
-import { getExportSize } from '../../src/lib/canvasSize';
+import { getExportSize, type CanvasAspect } from '../../src/lib/canvasSize';
 import { getRendererStatus, renderExportFrame, startRenderLoop } from '../../src/renderer/loop';
 import { suspendLivePreviewRendering } from '../../src/renderer/livePreviewSuspension';
 import type { Layer } from '../../src/types';
@@ -14,13 +14,17 @@ const stop = startRenderLoop(document.createElement('canvas'));
 window.addEventListener('pagehide', () => {
   stop();
   resume();
-  for (const layer of state().layers) {
+  release(state().layers);
+}, { once: true });
+
+function release(layers: Layer[]) {
+  for (const layer of layers) {
     URL.revokeObjectURL(layer.src);
     for (const { image } of layer.gifData?.frames ?? []) {
       if (image instanceof ImageBitmap) image.close();
     }
   }
-}, { once: true });
+}
 
 export type Patch = Partial<Omit<Layer, 'src' | 'gifData' | 'id' | 'name'>>;
 type Source = { name: string; data: string };
@@ -50,6 +54,11 @@ function frame(time: number) {
 
 const studio = {
   status: getRendererStatus,
+  blank(aspect: CanvasAspect) {
+    state().setAppMode('symmetry');
+    state().setCanvasAspect(aspect);
+    return describe();
+  },
   async compose(items: { source: Source; patch: Patch }[]) {
     state().setAppMode('symmetry');
     state().setCanvasAspect('1:1');
@@ -72,7 +81,9 @@ const studio = {
     return (await createProjectBlob()).text();
   },
   async open(json: string) {
+    const old = state().layers;
     await openProject(new File([json], 'Oracle.slapchop', { type: 'application/json' }));
+    release(old);
     return describe();
   },
   frames(times: number[]) {

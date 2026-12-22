@@ -32,7 +32,7 @@ export async function load(root: string): Promise<Manifest> {
   return validateManifest(await json(join(root, 'manifest.json')));
 }
 
-function validateManifest(m: Manifest): Manifest {
+export function validateManifest(m: Manifest): Manifest {
   if (
     m?.version !== 1 ||
     !Array.isArray(m.assets) ||
@@ -45,13 +45,13 @@ export function preview(root: string, id: string, kind: 'sheet' | 'thumb') {
   if (!validId(id)) throw Error('Invalid asset ID');
   return join(root, id + '.' + kind + '.png');
 }
-async function bytesAt(root: string, path: string) {
+export async function bytesAt(root: string, path: string, limit = maxBytes) {
   const full = resolve(root, path);
   if (!inside(root, full) || (await realpath(full)) !== full) throw Error('Unsafe source path');
-  const file = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const file = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await file.stat();
-    if (!info.isFile() || info.size > maxBytes) throw Error('Oversized or nonregular file');
+    if (!info.isFile() || info.size > limit) throw Error('Oversized or nonregular file');
     const bytes = Buffer.alloc(info.size + 1);
     let n = 0;
     while (n < bytes.length) {

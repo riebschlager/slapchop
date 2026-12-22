@@ -14,8 +14,11 @@ const words = (s: string) =>
 const groups = [
   'frantic chaotic wild fast frenetic restless energetic intense',
   'quiet calm subtle slow gentle still',
+  'corporate office workplace work',
+  'technology computers software technological',
+  'cosmic space galaxy celestial',
   'mundane banal ordinary everyday',
-  'ridiculous absurd absurdity silly comic funny humor',
+  'ridiculous absurd absurdity silly comic funny humor stupid',
   'religious devotional sacred spiritual divine worship',
   'internet web online website webpage',
   '1997 90s nineties 1990s',

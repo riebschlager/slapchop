@@ -56,7 +56,8 @@ test('rank, explain, paginate, filter and contrast', () => {
     id: 'b'.repeat(64),
     measured: { ...metrics, transparent: false, motion: 0.02, palette: [{ hex: '#ffff00', share: 1 }] }
   };
-  const manual = { [b.id]: { roles: ['comic counterpoint'], mood: ['solemn'] } };
+  const manual = { [b.id]: { roles: ['comic counterpoint', 'office oracle'], mood: ['solemn'] } };
+  assert.equal(search([asset, b], manual, { text: 'corporate' }).items[0].id, b.id);
   assert.equal(search([asset, b], manual, { text: 'ridiculous' }).items[0].id, b.id);
   assert.equal(search([asset, b], manual, { text: 'transparent frantic red' }).total, 1);
   assert.equal(search([b, asset], manual, { filters: { mood: 'solemn', maxMotion: 1 } }).total, 1);

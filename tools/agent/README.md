@@ -1,8 +1,10 @@
 # Slapchop agent tools
 
-Use the setup below for both phases. See [Phase 1 · GIF catalog](CATALOG.md)
+Use the setup below for all three phases. See [Phase 1 · GIF catalog](CATALOG.md)
 for indexing, visual search, manual annotation and optional LM Studio setup.
 Run `npm --prefix tools/agent test` for catalog tests with Chromium.
+
+See [Phase 2 · MCP](MCP.md) for stdio startup, Codex registration, image privacy and acceptance tests.
 
 ## Phase 0 · Oracle
 

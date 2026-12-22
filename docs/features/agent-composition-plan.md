@@ -1,8 +1,8 @@
 # Agent composition in Slapchop
 
-**Status** — Phases 0 and 1 implemented. Phase 2 can begin with local fixtures.
+**Status** — Phases 0–2 implemented. Phase 3 can start with transactional Symmetry authoring.
 The [browser study](../../tools/agent/README.md) documents the running code,
-setup, results and limitations. The [GIF catalog](../../tools/agent/CATALOG.md) runs independently. MCP tools and skills remain proposals.
+setup, results and limitations. The [GIF catalog](../../tools/agent/CATALOG.md) runs independently. The [MCP guide](../../tools/agent/MCP.md) covers setup, validation and limitations. Creative skills remain planned.
 
 ## What success looks like
 
@@ -74,12 +74,9 @@ Keep structured search until a larger annotated trial exposes systematic gaps.
 LM Studio requests, retries and cache behavior passed with simulated responses.
 Live vision quality remains open. Test a small known set before a bulk run.
 
-For Phase 2 wrap `search`, `effective`, `preview` and `resolveAsset`. Supply a
-trusted source root independently, return only whitelisted fields to clients,
-and enforce image byte limits before inline delivery. The CLI assumes a trusted
-catalog and a single writer. Add protocol validation, cancellation, job
-serialization and stale-source tests at the MCP boundary. Use the original
-demo assets for the first two-ID scene. No dependency on live vision.
+The MCP adapter reads this catalog with an independently configured source
+root. Search uses indexed metadata. Inspection and visual review verify
+current source bytes. The original demo remains independent of live vision.
 
 ### Original storage and indexing goals
 
@@ -108,22 +105,30 @@ Filter by measured properties first, then rank captions and tags with documented
 
 ## Phase 2 — Connect MCP to an isolated session
 
-Keep the protocol thin. Proposed layout under `tools/agent/` is `server/` for stdio and file policy, `catalog/` for indexing and retrieval, `browser/` for the driver and page, and `tests/` for end-to-end fixtures. Put reusable studio logic in its existing owner. Keep protocol dependencies out of the frontend.
+### Implementation record
 
-Implement only the tools needed for the next test. Names below describe the intended contract.
+The optional `tools/agent/server/` package uses the official TypeScript SDK,
+stdio, Zod schemas and a single lazy Chromium page. Phase 0 and the server
+share launch, routing, store, renderer and serialization. The server adds a
+serialized queue, revision guards, reset and interruption handling. A new
+or reopened document gets a fresh UUID and the next process-local revision.
+An active document must be closed before replacement.
 
-| Tools | Contract |
-| --- | --- |
-| `list_modes`, `describe_mode` | Advertise implemented operations, units, valid ranges, defaults, supported symmetry types and limits. |
-| `search_assets`, `preview_assets`, `inspect_asset` | Return ranked IDs, labeled sheets and single-asset timing details. |
-| `create_project`, `get_project` | Return session-local project ID, revision, aspect, mode and compact editable state. Omit binary data. |
-| `apply_edits` | Accept project ID, expected revision and an ordered batch of typed mode operations. Return new revision, IDs and warnings. |
-| `render_frame`, `render_contact_sheet` | Return inline PNGs with revision, sample times, dimensions and actual backend. |
-| `save_project`, `open_project` | Write a new portable project or open an allowed local project in a fresh draft. |
-| `duplicate_project`, `compare_variations` | Branch a revision and compare labeled drafts at matched times. |
-| `render_preview`, `export_video` | Produce short timed output with actual container, codec, fps, frame count and artifact location. |
+Fifteen tools cover discovery, catalog search and visual review, blank
+creation, reading, PNG rendering, saving, reopening, closing and reset.
+The [acceptance client](../../tools/agent/server/accept.ts) compares Oracle
+layer summaries and rendered bytes across save/open in each renderer.
+Codex app-server discovery and calls returned a native image on this Mac.
+The five-brief trial exposed sparse lexical coverage, especially for office
+imagery. Combined search and preview now makes a first visual pass in one call.
 
-Start with a single active browser page and serialize edits and rendering. Store inactive branches as independent snapshots. Queue long jobs with progress, cancellation and timeouts. Keep logs on stderr. On shutdown or failed work, release pages, worker jobs, encoders, object URLs and temporary files. A browser crash must leave saved projects intact and report which unsaved revision was lost.
+Phase 3 should extend the strict v21 study validator alongside the mode
+adapter before introducing additional layer fields. Add `apply_edits`,
+branching, comparison and finished exports there. Keep snapshots independent,
+validate the entire transaction and advance the active revision only on
+success. Retain explicit loss reporting on interrupted work.
+
+### Boundaries and acceptance
 
 Treat filenames, annotations and project strings as untrusted data. Resolve allowed roots at startup. Reject traversal, symlink escapes, unexpected URLs, malformed payloads and out-of-budget inputs. Disable external page requests and use an isolated browser profile. Restrict output to new files in the output root with collision-safe names. Never expose arbitrary paths, shell commands or raw store mutation. Explain that previews returned to an MCP client can enter that client's model context even when indexing is fully local.
 

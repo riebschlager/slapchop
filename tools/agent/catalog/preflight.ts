@@ -14,7 +14,7 @@ export function preflight(data: Buffer) {
     const marker = data[p++];
     if (marker === 59) {
       if (frames < 2) throw Error(frames ? 'Single-frame GIF' : 'Empty GIF');
-      return;
+      return width * height * frames;
     }
     if (marker === 33) {
       p++;

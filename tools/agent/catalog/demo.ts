@@ -12,7 +12,7 @@ export const briefs = [
   'ridiculous centerpiece'
 ];
 
-export async function demo() {
+export async function demo(base = 'tmp') {
   const { eye, star, plume } = fixtures();
   const alarm = print('Alarm', Array(12).fill(4), (x, y, p) => {
     const a = Math.atan2(y, x) + p * 5;
@@ -71,8 +71,8 @@ export async function demo() {
       }
     ]
   ];
-  const source = 'tmp/demo-source',
-    out = 'tmp/demo-catalog';
+  const source = base + '/demo-source',
+    out = base + '/demo-catalog';
   await mkdir(source, { recursive: true });
   const overrides: Overrides = {};
   for (const [item, note] of materials) {

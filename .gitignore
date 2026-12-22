@@ -12,3 +12,6 @@ public/__giphy-spike/
 # Python bytecode (tools/touchdesigner)
 __pycache__/
 *.py[cod]
+
+# Project-local Codex settings may contain private paths
+/.codex/config.toml

@@ -33,22 +33,32 @@ export async function routeBundle(page: Page, files: Awaited<ReturnType<typeof b
   return origin;
 }
 
-export async function session<T>(files: Awaited<ReturnType<typeof bundle>>, forced: boolean, run: (page: Page) => Promise<T>) {
-  const browser = await chromium.launch({
+export function launchStudio() {
+  return chromium.launch({
+    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => ['HOME','PATH','TMPDIR','LANG','DISPLAY','XAUTHORITY'].includes(key))),
     headless: !process.argv.includes('--headed'),
     args: process.argv.includes('--single-process') ? ['--single-process', '--no-zygote', '--in-process-gpu'] : []
   });
+}
+
+export async function loadStudio(page: Page, files: Awaited<ReturnType<typeof bundle>>, forced: boolean) {
+  const origin = await routeBundle(page, files);
+  const url = new URL(origin);
+  if (forced) url.searchParams.set('renderer', '2d');
+  if (process.argv.includes('--headed')) url.searchParams.set('show', '1');
+  await page.goto(url.href);
+  await page.waitForFunction(() => window.slapchopStudy && window.slapchopStudy.status() !== 'pending');
+  const backend = await page.evaluate(() => window.slapchopStudy.status());
+  return backend;
+}
+
+export async function session<T>(files: Awaited<ReturnType<typeof bundle>>, forced: boolean, run: (page: Page) => Promise<T>) {
+  const browser = await launchStudio();
   try {
     const page = await browser.newPage({ serviceWorkers: 'block' });
     const errors: Error[] = [];
     page.on('pageerror', error => errors.push(error));
-    const origin = await routeBundle(page, files);
-    const url = new URL(origin);
-    if (forced) url.searchParams.set('renderer', '2d');
-    if (process.argv.includes('--headed')) url.searchParams.set('show', '1');
-    await page.goto(url.href);
-    await page.waitForFunction(() => window.slapchopStudy && window.slapchopStudy.status() !== 'pending');
-    const backend = await page.evaluate(() => window.slapchopStudy.status());
+    const backend = await loadStudio(page, files, forced);
     const system = await (await browser.newBrowserCDPSession()).send('SystemInfo.getInfo');
     const device = system.gpu.auxAttributes?.glRenderer;
     console.log({ requested: forced ? '2d' : 'default', backend, device, chromium: browser.version() });

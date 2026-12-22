@@ -39,7 +39,10 @@ export function notes(value: unknown): Notes {
   return value as Notes;
 }
 export async function overrides(dir: string): Promise<Overrides> {
-  const result = await json(join(dir, 'overrides.json'));
+  return validateOverrides(await json(join(dir, 'overrides.json')));
+}
+
+export function validateOverrides(result: Overrides): Overrides {
   if (result === undefined) return {};
   if (!result || typeof result !== 'object' || Array.isArray(result)) throw Error('Expected override map');
   for (const [id, entry] of Object.entries(result)) {

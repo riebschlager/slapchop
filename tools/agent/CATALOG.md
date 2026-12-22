@@ -199,6 +199,5 @@ the frantic red brief, leaving no real hits. The original demo returns a
 red burst and plume. These are exploratory results on partially annotated
 data. Test unseen briefs and review more annotations before judging recall.
 
-For Phase 2 use the structured functions directly. Keep raw aliases and paths
-private, validate the catalog and cap inline image bytes at the protocol
-boundary. No MCP server, editing tools or creative skills ship in Phase 1.
+[Phase 2 MCP](MCP.md) reuses this index read-only. Reindex with the CLI when
+a GIF changes. The server checks source hashes before returning previews.
