@@ -1,8 +1,8 @@
 # Agent composition in Slapchop
 
-**Status** — Phase 0 passed in headless Chromium. Phase 1 can begin.
+**Status** — Phases 0 and 1 implemented. Phase 2 can begin with local fixtures.
 The [browser study](../../tools/agent/README.md) documents the running code,
-setup, results and limitations. The catalog, MCP tools and skills remain proposals.
+setup, results and limitations. The [GIF catalog](../../tools/agent/CATALOG.md) runs independently. MCP tools and skills remain proposals.
 
 ## What success looks like
 
@@ -57,7 +57,31 @@ Build a disposable-session smoke test before designing the full protocol. Use ti
 
 ## Phase 1 — Build the GIF catalog
 
-### Storage and indexing
+### Implementation record
+
+The isolated agent package now owns the v1 filesystem catalog. It shares the
+Phase 0 browser bundle routing and studio decoder. Full SHA-256 IDs match the
+studio convention. A serial scan rehashes each input, checkpoints completed
+analyses and replaces the manifest atomically. Overrides live separately.
+No production entry, library database, project schema or dependency changed.
+
+Two fresh scans agreed on 52 measured records and two decoded-size exclusions
+from four accessible subfolders. A warm scan decoded zero. Manual notes on
+18 previews exposed how strongly filenames bias cultural queries. Retrieval
+now rewards distinctive literal evidence, preserves transparency constraints
+and supports a reference ID for contrasting motion and complementary hues.
+Keep structured search until a larger annotated trial exposes systematic gaps.
+LM Studio requests, retries and cache behavior passed with simulated responses.
+Live vision quality remains open. Test a small known set before a bulk run.
+
+For Phase 2 wrap `search`, `effective`, `preview` and `resolveAsset`. Supply a
+trusted source root independently, return only whitelisted fields to clients,
+and enforce image byte limits before inline delivery. The CLI assumes a trusted
+catalog and a single writer. Add protocol validation, cancellation, job
+serialization and stale-source tests at the MCP boundary. Use the original
+demo assets for the first two-ID scene. No dependency on live vision.
+
+### Original storage and indexing goals
 
 Use a configured read-only source root and a separate writable catalog directory. A versioned `manifest.json` plus cached thumbnails and time strips is enough initially. Keep relative paths in the private manifest. Expose opaque asset IDs to clients. Use the SHA-256 content identity convention in [assetRepository.ts](../../src/lib/assetRepository.ts) without coupling the scanner to browser IndexedDB.
 

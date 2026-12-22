@@ -8,7 +8,7 @@ const palette = [
 type Ink = (x: number, y: number, phase: number) => number;
 
 // Coordinates run from -1 to 1. Each frame clears back to transparent ink.
-function print(name: string, delays: number[], ink: Ink) {
+export function print(name: string, delays: number[], ink: Ink) {
   const size = 192;
   const bytes = Buffer.alloc(size * size * delays.length * 2);
   const writer = new GifWriter(bytes, size, size, { loop: 0, palette });

@@ -110,12 +110,19 @@ static arm64 ffmpeg binary is at `src-tauri/binaries/ffmpeg-aarch64-apple-darwin
 | `npm run lint` | Run ESLint on `src/` |
 | `npm test` | Run the Vitest unit tests |
 
-## Optional agent smoke test
+## Optional agent tools
 
 The [Phase 0 browser study](tools/agent/README.md) creates, revises and
 reopens an editable Symmetry animation using generated GIFs. After the
 separate Playwright setup, run `npm --prefix tools/agent run smoke`.
 Add `-- --headed` for visible review. Outputs go to `tools/agent/tmp/`.
+
+The [Phase 1 GIF catalog](tools/agent/CATALOG.md) indexes a read-only
+folder, generates timed previews and ranks candidates by appearance,
+motion and optional annotations. Run `npm --prefix tools/agent run catalog -- demo`
+after the same setup. Indexing and search work offline. Only an explicit
+enrichment command sends contact sheets to a local LM Studio instance.
+Neither tool is included in the studio build.
 
 ## Modes
 

@@ -2,11 +2,11 @@ import { build } from 'vite';
 import { chromium, type Page } from 'playwright';
 import { resolve } from 'node:path';
 
-export async function bundle() {
+export async function bundle(input = 'page.ts') {
   const result = await build({
     configFile: false, publicDir: false, logLevel: 'error',
     resolve: { alias: { '@': resolve('../../src') } },
-    build: { write: false, target: 'esnext', rollupOptions: { input: 'page.ts' } }
+    build: { write: false, target: 'esnext', rollupOptions: { input } }
   });
   if (Array.isArray(result) || !('output' in result)) throw new Error('Expected a single agent build');
   const files = new Map<string, string | Buffer>();
@@ -21,6 +21,18 @@ export async function bundle() {
   return files;
 }
 
+export async function routeBundle(page: Page, files: Awaited<ReturnType<typeof bundle>>) {
+  const origin = 'http://127.0.0.1';
+  // Fulfill only this build in memory. No listening socket or Vite dev server.
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    const body = files.get(url.pathname);
+    if (url.origin !== origin || !body) return route.abort();
+    return route.fulfill({ body, contentType: url.pathname === '/' ? 'text/html' : 'text/javascript' });
+  });
+  return origin;
+}
+
 export async function session<T>(files: Awaited<ReturnType<typeof bundle>>, forced: boolean, run: (page: Page) => Promise<T>) {
   const browser = await chromium.launch({
     headless: !process.argv.includes('--headed'),
@@ -30,14 +42,7 @@ export async function session<T>(files: Awaited<ReturnType<typeof bundle>>, forc
     const page = await browser.newPage({ serviceWorkers: 'block' });
     const errors: Error[] = [];
     page.on('pageerror', error => errors.push(error));
-    const origin = 'http://127.0.0.1';
-    // Fulfill only this build in memory. No listening socket or Vite dev server.
-    await page.route('**/*', route => {
-      const url = new URL(route.request().url());
-      const body = files.get(url.pathname);
-      if (url.origin !== origin || !body) return route.abort();
-      return route.fulfill({ body, contentType: url.pathname === '/' ? 'text/html' : 'text/javascript' });
-    });
+    const origin = await routeBundle(page, files);
     const url = new URL(origin);
     if (forced) url.searchParams.set('renderer', '2d');
     if (process.argv.includes('--headed')) url.searchParams.set('show', '1');

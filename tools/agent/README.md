@@ -1,4 +1,10 @@
-# Phase 0 · Oracle
+# Slapchop agent tools
+
+Use the setup below for both phases. See [Phase 1 · GIF catalog](CATALOG.md)
+for indexing, visual search, manual annotation and optional LM Studio setup.
+Run `npm --prefix tools/agent test` for catalog tests with Chromium.
+
+## Phase 0 · Oracle
 
 This test builds a two-second Symmetry study, revises it, exports it and
 reopens the saved bytes. It needs no private GIFs, model, running studio or API keys.
