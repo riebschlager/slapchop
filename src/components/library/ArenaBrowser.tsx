@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ChevronRight, Loader2, Search, SquareCheck, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import {
@@ -289,7 +289,10 @@ function EntryGrid({ entries, channelSlug, previews, selection, onOpenChannel }:
   const ordered = useMemo(() => selectable.map(arenaSelectionKey), [selectable]);
   const byKey = useMemo(() => new Map(selectable.map((block) => [arenaSelectionKey(block), block])), [selectable]);
 
-  const toggle = (block: ArenaImageBlock, shift: boolean) => {
+  const latest = useRef(selection);
+  useLayoutEffect(() => { latest.current = selection; }, [selection]);
+  const toggle = useCallback((block: ArenaImageBlock, shift: boolean) => {
+    const selection = latest.current;
     const keys = new Set(selection.selected.keys());
     const change = applySelectionClick(keys, selection.anchor, ordered, arenaSelectionKey(block), shift);
     selection.apply({
@@ -300,7 +303,7 @@ function EntryGrid({ entries, channelSlug, previews, selection, onOpenChannel }:
       remove: change.remove,
       anchor: change.anchor,
     });
-  };
+  }, [ordered, byKey, channelSlug]);
 
   return (
     <div className={TILE_GRID} onKeyDown={onGridArrowKey}>
@@ -329,7 +332,7 @@ function EntryGrid({ entries, channelSlug, previews, selection, onOpenChannel }:
             selected={selection.selected.has(key)}
             disabledReason={isArenaBlockImportable(entry.block) ? null : blockStateCopy(entry.block.state)}
             previews={previews}
-            onToggle={(shift) => toggle(entry.block, shift)}
+            onToggle={toggle}
           />
         );
       })}
@@ -449,7 +452,7 @@ function ChannelView({ slug, onOpenChannel, onLoaded, selection }: {
     setSelectAll({ kind: 'idle' });
   };
 
-  const hasHeavyThumbs = entries.some((entry) => entry.kind === 'image' && arenaThumbnailKind(entry.block.thumbUrl) === 'heavy');
+  const hasHeavyThumbs = entries.some((entry) => entry.kind === 'image' && arenaThumbnailKind(entry.block.thumbUrl) !== 'light');
   const blockCount = channel?.counts.blocks ?? 0;
 
   return (
@@ -466,8 +469,8 @@ function ChannelView({ slug, onOpenChannel, onLoaded, selection }: {
           <div className="flex items-center gap-3">
             {hasHeavyThumbs && (
               <label className="flex items-center gap-2 text-[11px] text-ui-text-muted" title="This channel's thumbnails are full-size originals (often several MB each)">
-                <Toggle checked={previews} onChange={setPreviews} title="Load previews for this channel" />
-                Load previews
+                <Toggle checked={previews} onChange={setPreviews} title="Load stills for this channel" />
+                Load stills
               </label>
             )}
             {blockCount > 0 && selectAll.kind !== 'running' && (
@@ -484,9 +487,9 @@ function ChannelView({ slug, onOpenChannel, onLoaded, selection }: {
         </div>
       )}
 
-      {hasHeavyThumbs && !previews && (
+      {hasHeavyThumbs && (
         <p className="text-[10px] text-ui-text-subtle">
-          GIF thumbnails on this channel are the full original files, so they load only when you hover or focus a tile (which then keeps a still), or turn on Load previews.
+          Hover or focus to animate one tile. Load stills may download full GIFs for visible tiles.
         </p>
       )}
 
@@ -575,8 +578,8 @@ function SearchView({ me, query, selection }: { me: ArenaMe; query: string; sele
     <div className="space-y-3">
       <div className="flex items-center justify-end">
         <label className="flex items-center gap-2 text-[11px] text-ui-text-muted">
-          <Toggle checked={previews} onChange={setPreviews} title="Load previews for these results" />
-          Load previews
+          <Toggle checked={previews} onChange={setPreviews} title="Load stills for visible results (may download full GIFs)" />
+          Load stills
         </label>
       </div>
       {error && <ErrorNote error={error} onRetry={() => void load(meta?.nextPage ?? 1)} />}

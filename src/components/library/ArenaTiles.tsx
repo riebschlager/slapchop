@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, Folder, ImageOff, Lock, Globe, Users } from 'lucide-react';
+import { memo, useRef, type KeyboardEvent } from 'react';
+import { useVisible } from './useVisible';
+import { Check, Folder, Lock, Globe, Users } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import type { ArenaChannel, ArenaChannelVisibility, ArenaImageBlock } from '../../lib/arena';
-import { PREVIEW_DWELL_MS, arenaThumbnailKind } from '../../lib/arenaBrowse';
+import { arenaThumbnailKind } from '../../lib/arenaBrowse';
 import { formatBytes, pluralize } from '../../lib/libraryCopy';
-import { createStillCache } from '../../lib/stillCache';
+import Preview from './Preview';
 
 export const TILE_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2';
 const TILE_FOCUS = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent focus-visible:ring-offset-1 focus-visible:ring-offset-ui-panel';
@@ -89,92 +90,6 @@ function Placeholder({ label, sub }: { label: string; sub?: string }) {
   );
 }
 
-// Stills of heavy (original-host) thumbnails, captured from the frame showing
-// when the original finishes loading, so a tile keeps a picture after the
-// pointer leaves. Session-scoped and bounded: 240 px WebP stills are a few KB
-// each, and evicted object URLs are revoked.
-const STILL_SHORT_SIDE = 240;
-const stills = createStillCache(300, (objectUrl) => URL.revokeObjectURL(objectUrl));
-
-function captureStill(img: HTMLImageElement, key: string, onReady: (objectUrl: string) => void): void {
-  if (stills.get(key) !== null) return;
-  const { naturalWidth: width, naturalHeight: height } = img;
-  if (width < 1 || height < 1) return;
-  const scale = Math.min(1, STILL_SHORT_SIDE / Math.min(width, height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  const context = canvas.getContext('2d');
-  if (!context) return;
-  context.drawImage(img, 0, 0, canvas.width, canvas.height);
-  try {
-    canvas.toBlob((blob) => {
-      if (!blob || stills.get(key) !== null) return;
-      const objectUrl = URL.createObjectURL(blob);
-      stills.set(key, objectUrl);
-      onReady(objectUrl);
-    }, 'image/webp', 0.8);
-  } catch (error) {
-    // The host didn't grant CORS for this image, so the canvas is tainted;
-    // the tile simply keeps its placeholder.
-    if (error instanceof DOMException && error.name === 'SecurityError') return;
-    throw error;
-  }
-}
-
-/**
- * Thumbnail with the heavy-thumbnail policy: a thumbnail served from the
- * originals host (a full, possibly multi-megabyte GIF) only loads when
- * previews are on for the channel, or after the pointer or focus rests on
- * the tile. Removing the <img> on leave lets the browser drop the download; once the
- * original has loaded, a captured still replaces the placeholder.
- */
-function Thumbnail({ url, label, sizeLabel, previews, active }: { url: string | null; label: string; sizeLabel?: string; previews: boolean; active: boolean }) {
-  const kind = arenaThumbnailKind(url);
-  const [dwelled, setDwelled] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [still, setStill] = useState(() => (kind === 'heavy' && url !== null ? stills.get(url) : null));
-
-  useEffect(() => {
-    if (kind !== 'heavy' || previews || !active) {
-      setDwelled(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setDwelled(true), PREVIEW_DWELL_MS);
-    return () => window.clearTimeout(timer);
-  }, [kind, previews, active]);
-
-  if (kind === 'none' || url === null) return <Placeholder label={label} sub={sizeLabel} />;
-  if (failed) {
-    return (
-      <div className="flex size-full flex-col items-center justify-center gap-1 bg-ui-canvas text-ui-text-subtle">
-        <ImageOff className="w-4 h-4" aria-hidden="true" />
-        <span className="text-[9px]">No preview</span>
-      </div>
-    );
-  }
-  const animate = kind === 'light' || previews || dwelled;
-  if (!animate) {
-    return still ? <img src={still} alt="" draggable={false} className="size-full object-cover" /> : <Placeholder label={label} sub={sizeLabel} />;
-  }
-  return (
-    <img
-      src={url}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      referrerPolicy="no-referrer"
-      // CORS (the originals host sends access-control-allow-origin: *) keeps
-      // the canvas untainted so a still can be captured.
-      crossOrigin={kind === 'heavy' ? 'anonymous' : undefined}
-      draggable={false}
-      onLoad={kind === 'heavy' ? (event) => captureStill(event.currentTarget, url, setStill) : undefined}
-      onError={() => setFailed(true)}
-      className="size-full object-cover"
-    />
-  );
-}
-
 function formatLabel(block: ArenaImageBlock): string {
   return block.original.contentType.replace('image/', '').replace('jpeg', 'jpg').toUpperCase();
 }
@@ -185,12 +100,13 @@ export interface ImageTileProps {
   /** Null when selectable; otherwise why the block can't be imported. */
   disabledReason: string | null;
   previews: boolean;
-  onToggle: (shift: boolean) => void;
+  onToggle: (block: ArenaImageBlock, shift: boolean) => void;
 }
 
-export function ImageTile({ block, selected, disabledReason, previews, onToggle }: ImageTileProps) {
-  const [active, setActive] = useState(false);
+export const ImageTile = memo(function ImageTile({ block, selected, disabledReason, previews, onToggle }: ImageTileProps) {
+  const light = arenaThumbnailKind(block.thumbUrl) === 'light';
   const ref = useRef<HTMLButtonElement>(null);
+  const visible = useVisible(ref);
   const title = block.title?.trim() || block.original.filename || `Block ${block.id}`;
   const isGif = block.original.contentType === 'image/gif';
   const sizeLabel = block.original.bytes !== null ? formatBytes(block.original.bytes) : undefined;
@@ -206,19 +122,15 @@ export function ImageTile({ block, selected, disabledReason, previews, onToggle 
       aria-label={`${title}${isGif ? ', GIF' : ''}${sizeLabel ? `, ${sizeLabel}` : ''}${disabled ? `. ${disabledReason}` : ''}`}
       title={disabled ? `${title}: ${disabledReason}` : title}
       onClick={(event) => {
-        if (!disabled) onToggle(event.shiftKey);
+        if (!disabled) onToggle(block, event.shiftKey);
       }}
       onKeyDown={(event) => {
         // Handled here (not via the synthesized click) so Shift is honored for range selection.
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          if (!disabled) onToggle(event.shiftKey);
+          if (!disabled) onToggle(block, event.shiftKey);
         }
       }}
-      onPointerEnter={() => setActive(true)}
-      onPointerLeave={() => setActive(false)}
-      onFocus={() => setActive(true)}
-      onBlur={() => setActive(false)}
       className={cn(
         'group relative flex flex-col overflow-hidden rounded-lg border text-left transition-colors',
         TILE_FOCUS,
@@ -227,11 +139,15 @@ export function ImageTile({ block, selected, disabledReason, previews, onToggle 
       )}
     >
       <div className="relative aspect-square w-full overflow-hidden bg-black">
-        <Thumbnail url={block.thumbUrl} label={formatLabel(block)} sizeLabel={sizeLabel} previews={previews} active={active && !disabled} />
-        {isGif && (
+        {visible && !disabled ? (
+          <Preview source={block} automatic={light || previews}>
+            <Placeholder label={formatLabel(block)} sub={sizeLabel} />
+          </Preview>
+        ) : visible && <Placeholder label={formatLabel(block)} sub={sizeLabel} />}
+        {visible && isGif && (
           <span className="absolute left-1 top-1 rounded bg-black/80 px-1 font-mono text-[8px] font-semibold text-ui-text">GIF</span>
         )}
-        {!disabled && (
+        {visible && !disabled && (
           <span
             aria-hidden="true"
             className={cn(
@@ -249,7 +165,7 @@ export function ImageTile({ block, selected, disabledReason, previews, onToggle 
       </div>
     </button>
   );
-}
+});
 
 /** A block that can't be imported (text, link, video embed …), shown greyed with its reason. */
 export function UnsupportedTile({ title, reason }: { title: string; reason: string }) {

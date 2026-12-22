@@ -513,3 +513,30 @@ describe('importRemoteImages: cancellation', () => {
     expect(await repository.usage()).toEqual({ count: 0, bytes: 0 });
   });
 });
+
+describe('cached imports', () => {
+  it('validates cached bytes before storage without hitting the network', async () => {
+    const fetchBytes = vi.fn<FetchBytes>();
+    const results = await importRemoteImages([{ url: url('good') }, { url: url('bad') }], {
+      fetchBytes, repository, allowedHosts: ALLOWED,
+      readCached: async (item) => new Blob([item.url === url('good') ? makeGif(4, 4, 2).slice() : 'bad']),
+    });
+    expect(fetchBytes).not.toHaveBeenCalled();
+    expect(results[0]).toMatchObject({ kind: 'ok', asset: { animated: true, frameCount: 2 } });
+    expect(results[1].kind).toBe('unsupportedType');
+    expect((await repository.usage()).count).toBe(1);
+  });
+
+  it('releases disposable storage once and retries the same bytes on quota pressure', async () => {
+    const put = vi.spyOn(repository, 'put').mockRejectedValueOnce(new DOMException('Full', 'QuotaExceededError'));
+    const relieveQuota = vi.fn(async () => {});
+    const readCached = vi.fn(async () => new Blob([makeGif(4, 4, 2).slice()]));
+    const [result] = await importRemoteImages([{ url: url('good') }], {
+      fetchBytes: vi.fn<FetchBytes>(), repository, allowedHosts: ALLOWED, readCached, relieveQuota,
+    });
+    expect(result.kind).toBe('ok');
+    expect(relieveQuota).toHaveBeenCalledOnce();
+    expect(readCached).toHaveBeenCalledOnce();
+    expect(put).toHaveBeenCalledTimes(2);
+  });
+});

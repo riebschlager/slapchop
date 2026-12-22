@@ -4,6 +4,9 @@ import { cn } from '../../lib/utils';
 import { SHOW_SETTINGS_EVENT } from '../../lib/appEvents';
 import { useArenaConnection } from '../../lib/arenaConnection';
 import { isNative } from '../../lib/native';
+import { browseCache, MIB } from '../../lib/browseCache';
+import { formatBytes } from '../../lib/libraryCopy';
+import Select from '../controls/Select';
 import Toggle from '../controls/Toggle';
 import ModalShell from './ModalShell';
 
@@ -31,6 +34,7 @@ export default function SettingsModal() {
         <h4 id="settings-integrations" className="text-xs font-semibold text-ui-text-muted uppercase tracking-wider">Integrations</h4>
         {/* One card per provider; a GIPHY card can sit beside this later. */}
         <ArenaSettingsCard />
+        <BrowsingSettings />
       </section>
     </ModalShell>
   );
@@ -78,7 +82,7 @@ function ArenaSettingsCard() {
         <div>
           <div className="text-sm font-semibold text-ui-text">Are.na</div>
           <p className="text-[11px] text-ui-text-subtle mt-0.5">
-            Browse your channels and copy images into Library folders. Slapchop only reads from Are.na.
+            Slapchop only reads from Are.na. Previewing can store private images on this device. See Browsing cache below.
           </p>
         </div>
         <StatusPill status={status} slug={me?.slug ?? null} tier={me?.tier ?? null} />
@@ -178,5 +182,42 @@ function StatusPill({ status, slug, tier }: { status: string; slug: string | nul
     >
       {label}
     </span>
+  );
+}
+
+function BrowsingSettings() {
+  const { limits, usage, unavailable } = browseCache.useStatus();
+  useEffect(() => { void browseCache.refresh(); }, []);
+  return (
+    <div className="space-y-3 rounded-xl border border-ui-border bg-ui-canvas/50 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold text-ui-text">Browsing cache</h4>
+        <button type="button" className={SECONDARY_BUTTON} onClick={() => void browseCache.clear()}>
+          Clear browsing cache
+        </button>
+      </div>
+      <p className="text-[11px] text-ui-text-subtle">
+        Stills and recent GIFs can include private channels. They stay on this device between sessions.
+        Clearing the cache leaves saved folders intact.
+      </p>
+      <label className="flex items-center gap-2 text-xs text-ui-text">
+        <Toggle title="Keep recent GIFs on this device" checked={limits.keepOriginals}
+          onChange={(keepOriginals) => void browseCache.configure({ keepOriginals })} />
+        Keep recent GIFs on this device
+      </label>
+      <div className="grid grid-cols-2 gap-3">
+        {(['still', 'original'] as const).map((kind) => (
+          <Select key={kind}
+            label={`${kind === 'still' ? 'Stills' : 'GIFs'} · ${formatBytes(usage[kind])} used`}
+            value={String(limits[kind] / MIB)}
+            options={(kind === 'still' ? [10, 25, 50, 100] : [64, 128, 256, 512, 1024]).map((n) => ({
+              value: String(n), label: `${n} MiB limit`,
+            }))}
+            onChange={(value) => void browseCache.configure({ [kind]: Number(value) * MIB })}
+          />
+        ))}
+      </div>
+      {unavailable && <p role="alert" className="text-[11px] text-red-300">Cache storage unavailable. Changes couldn’t be confirmed. Check available space and site storage permissions.</p>}
+    </div>
   );
 }

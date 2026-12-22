@@ -30,20 +30,15 @@ function useStorageSizes(folders: VirtualFolder[]): { perFolder: Map<string, num
       try {
         const sizes = new Map<string, number>();
         const byHash = new Map<string, number>();
+        // Reuse the usage scan instead of opening a transaction per image.
+        const totals = await assetRepository.usage((hash, bytes) => byHash.set(hash, bytes));
         for (const folder of folders) {
           let total = 0;
           for (const hash of new Set(folder.items.map((item) => item.contentHash))) {
-            let bytes = byHash.get(hash);
-            if (bytes === undefined) {
-              const meta = await assetRepository.getMeta(hash);
-              bytes = meta ? meta.byteSize : 0;
-              byHash.set(hash, bytes);
-            }
-            total += bytes;
+            total += byHash.get(hash) ?? 0;
           }
           sizes.set(folder.id, total);
         }
-        const totals = await assetRepository.usage();
         if (cancelled) return;
         setPerFolder(sizes);
         setUsage(totals);
@@ -226,7 +221,7 @@ function FolderDetail({ folder, bytes, onBack }: { folder: VirtualFolder; bytes:
       {confirmDelete && (
         <div role="alertdialog" aria-labelledby={`${nameId}-delete`} className="space-y-2 rounded-lg border border-red-900/60 bg-red-950/30 px-3 py-2">
           <p id={`${nameId}-delete`} className="text-[11px] text-red-200">
-            Delete “{folder.name}”? Its {pluralize(folder.items.length, 'image')} are removed from this device unless another folder uses them. Projects that already loaded them keep their copies. This can’t be undone.
+            Delete “{folder.name}”? Slapchop removes the originals unless another folder uses them. Projects keep their copies. Cached stills may remain until you clear the browsing cache. This can’t be undone.
           </p>
           <div className="flex gap-2">
             <button type="button" onClick={() => void deleteFolder()} disabled={busy} className={DANGER_BUTTON}>Delete folder</button>

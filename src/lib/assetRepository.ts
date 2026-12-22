@@ -37,7 +37,7 @@ export interface AssetRepository {
   getMeta(hash: string): Promise<StoredAssetMeta | null>;
   has(hash: string): Promise<boolean>;
   remove(hash: string): Promise<void>;
-  usage(): Promise<AssetUsage>;
+  usage(onSize?: (hash: string, bytes: number) => void): Promise<AssetUsage>;
 }
 
 export const LIBRARY_IMAGE_MIME_TYPES: readonly LibraryImageMimeType[] = [
@@ -147,7 +147,8 @@ export function createIdbAssetRepository(options: IdbAssetRepositoryOptions = {}
       await runTransaction(db, [ASSET_META_STORE, ASSET_BYTES_STORE], 'readwrite', async (tx) => {
         const existing = await requestToPromise(tx.objectStore(ASSET_META_STORE).getKey(hash));
         if (existing !== undefined) return;
-        tx.objectStore(ASSET_BYTES_STORE).put(bytes, hash);
+        // Preserve a quota error from the bytes request for the import retry.
+        await requestToPromise(tx.objectStore(ASSET_BYTES_STORE).put(bytes, hash));
         tx.objectStore(ASSET_META_STORE).put(meta, hash);
       });
       return hash;
@@ -194,15 +195,17 @@ export function createIdbAssetRepository(options: IdbAssetRepositoryOptions = {}
       });
     },
 
-    async usage() {
+    async usage(onSize) {
       const db = await openDb();
-      const records = await runTransaction(db, [ASSET_META_STORE], 'readonly', async (tx) =>
-        requestToPromise(tx.objectStore(ASSET_META_STORE).getAll()),
-      );
+      const [records, hashes] = await runTransaction(db, [ASSET_META_STORE], 'readonly', async (tx) => {
+        const store = tx.objectStore(ASSET_META_STORE);
+        return Promise.all([requestToPromise(store.getAll()), onSize ? requestToPromise(store.getAllKeys()) : []]);
+      });
       let bytes = 0;
-      for (const record of records) {
+      for (const [index, record] of records.entries()) {
         const meta = parseStoredAssetMeta(record);
         if (!meta) throw new Error('Image library usage could not be computed: a metadata record is corrupt.');
+        onSize?.(String(hashes[index]), meta.byteSize);
         bytes += meta.byteSize;
       }
       return { count: records.length, bytes };

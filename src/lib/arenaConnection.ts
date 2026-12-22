@@ -1,3 +1,4 @@
+import { browseCache } from './browseCache';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import { ArenaError, createArenaClient, type ArenaClient, type ArenaMe } from './arena';
 import { forgetToken, getToken, isTokenRemembered, setToken } from './credentials';
@@ -129,4 +130,10 @@ export function createArenaConnectionStore(deps: ArenaConnectionDeps): UseBoundS
 export const useArenaConnection = createArenaConnectionStore({
   createClient: (readToken) => createArenaClient({ getToken: readToken }),
   credentials: { getToken, setToken, forgetToken, isTokenRemembered },
+});
+
+useArenaConnection.subscribe((state, previous) => {
+  if (state.me?.id !== previous.me?.id || (state.status === 'disconnected' && previous.status !== 'disconnected')) {
+    void browseCache.connect(state.me?.id ?? null);
+  }
 });

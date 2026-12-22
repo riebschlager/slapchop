@@ -1,3 +1,4 @@
+import { browseCache, originalKey } from './browseCache';
 import type { VirtualFolder } from '../types';
 import {
   importRemoteImages,
@@ -54,6 +55,22 @@ export async function importArenaToFolder(
   deps: ArenaImportDeps,
   options: ArenaImportOptions,
 ): Promise<ArenaImportOutcome> {
+  const resume = browseCache.pause();
+  try {
+    return await importWhilePaused(candidates, target, deps, options);
+  } finally {
+    resume();
+  }
+}
+
+async function importWhilePaused(
+  candidates: readonly ArenaImportCandidate[],
+  target: FolderTarget,
+  deps: ArenaImportDeps,
+  options: ArenaImportOptions,
+): Promise<ArenaImportOutcome> {
+  const cache = browseCache.scope();
+  const cacheKeys = new Map<number, string>();
   const importImages: ImportArenaImages = deps.importImages ?? importRemoteImages;
   let folder: VirtualFolder;
   let createdHere = false;
@@ -81,6 +98,13 @@ export async function importArenaToFolder(
   try {
     results = await importImages(pending, {
       fetchBytes: deps.fetchBytes,
+      readCached: async ({ block, url }) => {
+        if (cache.account === null || block.original.url !== url) return;
+        const key = await originalKey(cache.account, block);
+        cacheKeys.set(block.id, key);
+        return cache.get('original', key);
+      },
+      relieveQuota: browseCache.clear,
       allowedHosts: ARENA_ORIGINAL_HOSTS,
       signal: options.signal,
       onProgress: options.onProgress,
@@ -119,6 +143,12 @@ export async function importArenaToFolder(
   }
 
   const addedHashes = new Set(addResult.added.map((item) => item.contentHash));
+  const saved = new Map<string, string>();
+  for (const { candidate, asset } of ok) {
+    const key = cacheKeys.get(candidate.block.id);
+    if (key && addedHashes.has(asset.contentHash)) saved.set(key, asset.contentHash);
+  }
+  await cache.linkSaved(saved);
   const animated = ok.filter((result) => addedHashes.has(result.asset.contentHash) && result.asset.frameCount !== null && result.asset.frameCount > 1).length;
   return {
     folder: addResult.folder,

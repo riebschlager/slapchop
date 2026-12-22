@@ -55,8 +55,10 @@ describe('createIdbAssetRepository', () => {
 
   it('reports usage across records and after removal', async () => {
     const a = await repository.put(blobOf('abc'), { mimeType: 'image/png', animated: false });
-    await repository.put(blobOf('hello'), { mimeType: 'image/jpeg', animated: false });
-    expect(await repository.usage()).toEqual({ count: 2, bytes: 8 });
+    const b = await repository.put(blobOf('hello'), { mimeType: 'image/jpeg', animated: false });
+    const sizes = new Map<string, number>();
+    expect(await repository.usage((hash, bytes) => sizes.set(hash, bytes))).toEqual({ count: 2, bytes: 8 });
+    expect(sizes).toEqual(new Map([[a, 3], [b, 5]]));
 
     await repository.remove(a);
     expect(await repository.has(a)).toBe(false);

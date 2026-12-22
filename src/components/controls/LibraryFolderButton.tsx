@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Library, Loader2, X } from 'lucide-react';
 import type { VirtualFolder } from '../../types';
@@ -230,7 +230,6 @@ function focusableIn(root: HTMLElement): HTMLElement[] {
 
 function LibraryPopover({ id, anchor, rule, onAdd, onReplace, addLabel, replaceLabel, onChoose, onClose }: LibraryPopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
   const folders = useLibraryStore((state) => state.folders);
   const libraryStatus = useLibraryStore((state) => state.status);
   const libraryError = useLibraryStore((state) => state.error);
@@ -353,13 +352,12 @@ function LibraryPopover({ id, anchor, rule, onAdd, onReplace, addLabel, replaceL
           <p className="flex items-center gap-2 px-3 py-3 text-[11px] text-ui-text-subtle"><Loader2 className="size-3 animate-spin" />Loading folders…</p>
         )
       ) : (
-        <ul ref={listRef} className="min-h-0 flex-1 overflow-y-auto py-1">
+        <ul className="min-h-0 flex-1 overflow-y-auto py-1">
           {folders.map((folder) => (
             <FolderRow
               key={folder.id}
               folder={folder}
               rule={rule}
-              root={listRef}
               onAdd={onAdd}
               onReplace={onReplace}
               addLabel={addLabel}
@@ -381,7 +379,6 @@ function LibraryPopover({ id, anchor, rule, onAdd, onReplace, addLabel, replaceL
 interface FolderRowProps {
   folder: VirtualFolder;
   rule: LibraryAcceptRule;
-  root: RefObject<HTMLUListElement | null>;
   onAdd?: LibraryLoadAction;
   onReplace?: LibraryLoadAction;
   addLabel: string;
@@ -389,7 +386,7 @@ interface FolderRowProps {
   onChoose: (folder: VirtualFolder, action: LibraryLoadAction) => void;
 }
 
-function FolderRow({ folder, rule, root, onAdd, onReplace, addLabel, replaceLabel, onChoose }: FolderRowProps) {
+function FolderRow({ folder, rule, onAdd, onReplace, addLabel, replaceLabel, onChoose }: FolderRowProps) {
   const counts: LibraryItemCounts = useMemo(() => countLibraryItems(folder.items, rule), [folder.items, rule]);
   const usable = describeUsable(counts);
   // Prefer an item this destination can use, so the thumbnail previews what loads.
@@ -400,7 +397,7 @@ function FolderRow({ folder, rule, root, onAdd, onReplace, addLabel, replaceLabe
   const muted = counts.accepted === 0;
   const body = (
     <>
-      <LibraryThumb hash={cover} root={root} rootMargin="48px" className="size-8" />
+      <LibraryThumb hash={cover} className="size-8" />
       <span className="min-w-0 flex-1">
         <span className={cn('block truncate text-[11px]', muted ? 'text-ui-text-muted' : 'text-ui-text')}>{folder.name}</span>
         <span className={cn('block truncate text-[9px]', muted ? 'text-amber-300/80' : 'text-ui-text-subtle')}>{usable}</span>

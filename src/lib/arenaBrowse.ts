@@ -64,8 +64,10 @@ export type ArenaThumbnailKind = 'light' | 'heavy' | 'none';
 
 export function arenaThumbnailKind(thumbUrl: string | null): ArenaThumbnailKind {
   if (thumbUrl === null || !URL.canParse(thumbUrl)) return 'none';
-  const host = new URL(thumbUrl).hostname.toLowerCase();
-  return ARENA_ORIGINAL_HOSTS.includes(host) ? 'heavy' : 'light';
+  const url = new URL(thumbUrl);
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return 'none';
+  if (url.hostname === 'images.are.na') return 'light';
+  return ARENA_ORIGINAL_HOSTS.includes(url.hostname) ? 'heavy' : 'none';
 }
 
 /** How long a pointer or focus must rest on a placeholder before its animated original loads. */

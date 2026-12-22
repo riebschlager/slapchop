@@ -22,11 +22,17 @@ const PANES = [
  * IndexedDB and `useLibraryStore`, never in the document store or undo.
  */
 export default function LibraryModal() {
+  const account = useArenaConnection((s) => s.me?.id);
   const [open, setOpen] = useState(false);
   // The selection outlives the modal so it can be closed and reopened within
   // a session; it is lost on reload by design (nothing has been imported yet).
   const [selected, setSelected] = useState<ReadonlyMap<string, SelectedBlock>>(() => new Map());
   const [anchor, setAnchor] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelected(new Map());
+    setAnchor(null);
+  }, [account]);
 
   useEffect(() => {
     const show = () => setOpen(true);
@@ -111,7 +117,7 @@ function LibraryContent({ selection, onRemove, onClear }: { selection: Selection
         <FoldersPane />
       </div>
 
-      <SelectionTray selected={selection.selected} onRemove={onRemove} onClear={onClear} />
+      <SelectionTray key={me?.id} selected={selection.selected} onRemove={onRemove} onClear={onClear} />
     </>
   );
 }

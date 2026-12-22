@@ -55,6 +55,7 @@ export function createBrowserFetchBytes(fetchImpl?: BrowserFetch): FetchBytes {
     const response = await doFetch(url, {
       method: 'GET',
       mode: 'cors',
+      cache: 'no-store',
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
       redirect: 'follow',

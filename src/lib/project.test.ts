@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_FLYTHROUGH, DEFAULT_GIF_VORONOI, DEFAULT_LANDSCAPE, DEFAULT_MASTER_FX, DEFAULT_TUNNEL, DEFAULT_TUNNEL_SCALE_MOTION } from '../types';
-import { restoreProjectAppMode, restoreProjectDocument, restorePolygonTextureFolder, restorePolygonUnderpainting } from './project';
+import { createProjectBlob, restoreProjectAppMode, restoreProjectDocument, restorePolygonTextureFolder, restorePolygonUnderpainting } from './project';
 
 describe('restoreProjectDocument', () => {
   it('preserves legacy Voronoi fields while restoring a V1 project', () => {
@@ -423,4 +423,12 @@ describe('restoreProjectAppMode', () => {
   it('ignores the field on versions that never wrote it', () => {
     expect(restoreProjectAppMode({ version: 14, appMode: 'tunnel' })).toBeNull();
   });
+});
+
+it('serializes a fresh document without opening a save dialog', async () => {
+  const blob = await createProjectBlob();
+  expect(blob.type).toBe('application/json');
+  const payload = JSON.parse(await blob.text());
+  expect(payload).toMatchObject({ app: 'slapchop', version: 21, layers: [], assets: {} });
+  expect(restoreProjectDocument(payload).canvasAspect).toBe(payload.canvasAspect);
 });

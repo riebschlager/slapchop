@@ -1,17 +1,15 @@
-// A bounded, least-recently-used map from an image URL to a still snapshot
-// (an object URL). Evicted and cleared entries are handed to `release` so the
-// caller can revoke their object URLs.
+// Small, bounded fallback for stills when persistent storage is unavailable.
 
-export interface StillCache {
-  get(key: string): string | null;
-  set(key: string, value: string): void;
+export interface StillCache<T = string> {
+  get(key: string): T | null;
+  set(key: string, value: T): void;
   clear(): void;
   readonly size: number;
 }
 
-export function createStillCache(capacity: number, release: (value: string) => void): StillCache {
+export function createStillCache<T = string>(capacity: number, release: (value: T) => void): StillCache<T> {
   if (!Number.isInteger(capacity) || capacity < 1) throw new RangeError(`Still cache capacity must be a positive integer (got ${capacity}).`);
-  const entries = new Map<string, string>();
+  const entries = new Map<string, T>();
 
   return {
     get(key) {

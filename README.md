@@ -23,7 +23,7 @@ Slapchop uploads nothing.
 
 Slapchop makes network requests to load its code. If you connect Are.na in the
 [Library](#library-arena), Slapchop uses your token to read your channels
-through the Are.na API. It downloads the images you select.
+through the Are.na API. It downloads images for previews and folder imports.
 
 ### Browser edition vs. desktop app
 
@@ -109,6 +109,13 @@ static arm64 ffmpeg binary is at `src-tauri/binaries/ffmpeg-aarch64-apple-darwin
 | `npm run typecheck` | Check TypeScript types |
 | `npm run lint` | Run ESLint on `src/` |
 | `npm test` | Run the Vitest unit tests |
+
+## Optional agent smoke test
+
+The [Phase 0 browser study](tools/agent/README.md) creates, revises and
+reopens an editable Symmetry animation using generated GIFs. After the
+separate Playwright setup, run `npm --prefix tools/agent run smoke`.
+Add `-- --headed` for visible review. Outputs go to `tools/agent/tmp/`.
 
 ## Modes
 
@@ -436,11 +443,21 @@ messages.
   This includes channels within channels (`gifnation › textural-gifs`).
   Choose **Load more** to load more pages. Search is available only for
   Premium accounts.
-- **GIF thumbnails.** On GIF channels, Are.na supplies the full original file
-  at every thumbnail size. These files are often several MB, so the tiles show
-  placeholders. Hover over a tile or give it focus to load the animated
-  original. The tile then keeps a still image for the rest of the session.
-  Choose **Load previews** to enable animated previews for the entire channel.
+- **GIF thumbnails.** Hover or focus a tile for 400 ms to animate it.
+  **Load stills** automatically generates square thumbnails for visible
+  tiles in a channel or search. A first visit can download full GIFs.
+  Saved folders generate stills from local files. At most two previews load
+  at once, with one thumbnail encoder and one animated tile. Scrolling
+  away releases tile images and cancels unneeded downloads.
+- **Settings › Browsing cache.** Slapchop keeps up to 50 MiB of stills and
+  512 MiB of recent original GIFs in a separate IndexedDB database on this
+  device. Both limits are adjustable. This includes private images, even
+  when you don't remember the token. Disable **Keep recent GIFs on this
+  device** to remove cached originals and stop retaining them. **Clear
+  browsing cache** removes both kinds. Forgetting the token or changing
+  accounts also clears the cache. None of these actions deletes saved
+  folders. Slapchop evicts least recently used images first and can reuse
+  cached originals for imports. For lasting access, add images to a folder.
 - **Select.** Click an item, Shift-click a range, or use the arrow keys and
   Space. The selection persists across channels. **Select all on channel**
   asks for confirmation if the channel contains more than 200 blocks. You can

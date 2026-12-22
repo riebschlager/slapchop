@@ -316,7 +316,7 @@ function timestamp(): string {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 }
 
-export async function saveProject(): Promise<void> {
+export async function createProjectBlob(): Promise<Blob> {
   const doc = getDocumentSnapshot();
   const assets: Record<string, ProjectAsset> = {};
   const srcToAssetId = new Map<string, string>();
@@ -476,7 +476,11 @@ export async function saveProject(): Promise<void> {
     assets
   };
 
-  const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+  return new Blob([JSON.stringify(payload)], { type: 'application/json' });
+}
+
+export async function saveProject(): Promise<void> {
+  const blob = await createProjectBlob();
   await saveBlob(blob, `slapchop-${timestamp()}.slapchop`);
 }
 

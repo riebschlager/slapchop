@@ -48,6 +48,8 @@ describe('arenaThumbnailKind', () => {
   });
 
   it('reports none for missing or unparseable URLs', () => {
+    expect(arenaThumbnailKind('https://example.org/original.gif')).toBe('none');
+    expect(arenaThumbnailKind('http://images.are.na/a')).toBe('none');
     expect(arenaThumbnailKind(null)).toBe('none');
     expect(arenaThumbnailKind('not a url')).toBe('none');
   });

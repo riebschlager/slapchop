@@ -68,6 +68,8 @@ export interface ImportRemoteImagesOptions<C extends RemoteImageCandidate> {
   signal?: AbortSignal;
   onProgress?: (progress: ImportProgress<C>) => void;
   repository?: AssetRepository;
+  readCached?: (candidate: C) => Promise<Blob | undefined>;
+  relieveQuota?: () => Promise<void>;
 }
 
 // ------------------------------------------------------------- URL policy
@@ -230,6 +232,80 @@ function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
+/** Shared capped read and header validation for previews and imports. */
+export async function downloadImage<C extends RemoteImageCandidate>(
+  candidate: C,
+  fetchBytes: FetchBytes,
+  allowedHosts: readonly string[],
+  signal: AbortSignal,
+): Promise<Exclude<RemoteImportResult<C>, { kind: 'ok' }> | (
+  { kind: 'image'; bytes: ArrayBuffer; mimeType: LibraryImageMimeType } & ImageHeaderInfo
+)> {
+  const urlProblem = checkUrlAllowed(candidate.url, allowedHosts);
+  if (urlProblem) return { kind: 'disallowedUrl', candidate, detail: urlProblem };
+
+  let response: FetchedResponse;
+  try {
+    response = await raceAbort(fetchBytes(candidate.url, { signal }), signal);
+  } catch (error) {
+    if (error instanceof ImportAborted || signal.aborted) throw new ImportAborted();
+    // fetchBytes is the network boundary: any rejection there is a transport failure.
+    return { kind: 'network', candidate, detail: error instanceof Error ? error.message : 'The download failed.' };
+  }
+
+  const redirectProblem = checkUrlAllowed(response.url, allowedHosts);
+  if (redirectProblem) return { kind: 'disallowedUrl', candidate, detail: `Redirected: ${redirectProblem}` };
+
+  const wafAction = response.header('x-amzn-waf-action');
+  if (wafAction) {
+    return { kind: 'blocked', candidate, detail: `The image host answered with a WAF ${wafAction} instead of the image.` };
+  }
+  if (response.status < 200 || response.status > 299) return { kind: 'http', candidate, status: response.status };
+  if (isHtmlContentType(response.header('content-type'))) {
+    return { kind: 'blocked', candidate, detail: 'The image host returned a web page (likely a bot challenge) instead of the image.' };
+  }
+
+  const declaredLength = Number(response.header('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_BYTES_PER_FILE) {
+    return { kind: 'tooLarge', candidate, limit: 'bytes', detail: `The file is larger than ${MAX_BYTES_PER_FILE / (1024 * 1024)} MiB.` };
+  }
+
+  let body: Uint8Array | null;
+  try {
+    body = await raceAbort(response.readBody(MAX_BYTES_PER_FILE), signal);
+  } catch (error) {
+    if (error instanceof ImportAborted || signal.aborted) throw new ImportAborted();
+    return { kind: 'network', candidate, detail: error instanceof Error ? error.message : 'The download was interrupted.' };
+  }
+  if (body === null || body.byteLength > MAX_BYTES_PER_FILE) {
+    return { kind: 'tooLarge', candidate, limit: 'bytes', detail: `The file is larger than ${MAX_BYTES_PER_FILE / (1024 * 1024)} MiB.` };
+  }
+
+  const mimeType = sniffImageType(body);
+  if (!mimeType) {
+    if (looksLikeHtml(body)) {
+      return { kind: 'blocked', candidate, detail: 'The image host returned a web page (likely a bot challenge) instead of the image.' };
+    }
+    return { kind: 'unsupportedType', candidate, detail: 'The file is not a GIF, PNG, JPEG, or WebP image.' };
+  }
+
+  const inspected = inspectImage(body, mimeType);
+  if (inspected.ok === false) return { kind: 'unsupportedType', candidate, detail: inspected.detail };
+  const { width, height, frameCount } = inspected.info;
+  if (width < 1 || height < 1) return { kind: 'unsupportedType', candidate, detail: 'The image has zero width or height.' };
+  if (width > MAX_PIXELS_PER_SIDE || height > MAX_PIXELS_PER_SIDE) {
+    return { kind: 'tooLarge', candidate, limit: 'dimensions', detail: `The image is ${width}×${height}; the limit is ${MAX_PIXELS_PER_SIDE} px per side.` };
+  }
+  if (frameCount !== null && frameCount > MAX_FRAMES_PER_FILE) {
+    return { kind: 'tooLarge', candidate, limit: 'frames', detail: `The GIF has ${frameCount} frames; the limit is ${MAX_FRAMES_PER_FILE}.` };
+  }
+
+  // Copy into a fresh ArrayBuffer so the stored bytes don't alias an
+  // adapter-owned buffer (or a larger one the body is a view into).
+  const bytes = body.slice().buffer;
+  return { kind: 'image', bytes, mimeType, ...inspected.info };
+}
+
 /**
  * Downloads, validates, and stores candidates, at most two at a time. Results
  * are in input order. Aborting is all-or-nothing: every asset this call newly
@@ -254,72 +330,31 @@ export async function importRemoteImages<C extends RemoteImageCandidate>(
   let completed = 0;
 
   async function importOne(candidate: C): Promise<RemoteImportResult<C>> {
-    const urlProblem = checkUrlAllowed(candidate.url, options.allowedHosts);
-    if (urlProblem) return { kind: 'disallowedUrl', candidate, detail: urlProblem };
-
-    let response: FetchedResponse;
-    try {
-      response = await raceAbort(options.fetchBytes(candidate.url, { signal }), signal);
-    } catch (error) {
-      if (error instanceof ImportAborted || signal.aborted) throw new ImportAborted();
-      // fetchBytes is the network boundary: any rejection there is a transport failure.
-      return { kind: 'network', candidate, detail: error instanceof Error ? error.message : 'The download failed.' };
-    }
-
-    const redirectProblem = checkUrlAllowed(response.url, options.allowedHosts);
-    if (redirectProblem) return { kind: 'disallowedUrl', candidate, detail: `Redirected: ${redirectProblem}` };
-
-    const wafAction = response.header('x-amzn-waf-action');
-    if (wafAction) {
-      return { kind: 'blocked', candidate, detail: `The image host answered with a WAF ${wafAction} instead of the image.` };
-    }
-    if (response.status < 200 || response.status > 299) return { kind: 'http', candidate, status: response.status };
-    if (isHtmlContentType(response.header('content-type'))) {
-      return { kind: 'blocked', candidate, detail: 'The image host returned a web page (likely a bot challenge) instead of the image.' };
-    }
-
-    const declaredLength = Number(response.header('content-length'));
-    if (Number.isFinite(declaredLength) && declaredLength > MAX_BYTES_PER_FILE) {
-      return { kind: 'tooLarge', candidate, limit: 'bytes', detail: `The file is larger than ${MAX_BYTES_PER_FILE / (1024 * 1024)} MiB.` };
-    }
-
-    let body: Uint8Array | null;
-    try {
-      body = await raceAbort(response.readBody(MAX_BYTES_PER_FILE), signal);
-    } catch (error) {
-      if (error instanceof ImportAborted || signal.aborted) throw new ImportAborted();
-      return { kind: 'network', candidate, detail: error instanceof Error ? error.message : 'The download was interrupted.' };
-    }
-    if (body === null || body.byteLength > MAX_BYTES_PER_FILE) {
-      return { kind: 'tooLarge', candidate, limit: 'bytes', detail: `The file is larger than ${MAX_BYTES_PER_FILE / (1024 * 1024)} MiB.` };
-    }
-
-    const mimeType = sniffImageType(body);
-    if (!mimeType) {
-      if (looksLikeHtml(body)) {
-        return { kind: 'blocked', candidate, detail: 'The image host returned a web page (likely a bot challenge) instead of the image.' };
-      }
-      return { kind: 'unsupportedType', candidate, detail: 'The file is not a GIF, PNG, JPEG, or WebP image.' };
-    }
-
-    const inspected = inspectImage(body, mimeType);
-    if (inspected.ok === false) return { kind: 'unsupportedType', candidate, detail: inspected.detail };
-    const { width, height, animated, frameCount } = inspected.info;
-    if (width < 1 || height < 1) return { kind: 'unsupportedType', candidate, detail: 'The image has zero width or height.' };
-    if (width > MAX_PIXELS_PER_SIDE || height > MAX_PIXELS_PER_SIDE) {
-      return { kind: 'tooLarge', candidate, limit: 'dimensions', detail: `The image is ${width}×${height}; the limit is ${MAX_PIXELS_PER_SIDE} px per side.` };
-    }
-    if (frameCount !== null && frameCount > MAX_FRAMES_PER_FILE) {
-      return { kind: 'tooLarge', candidate, limit: 'frames', detail: `The GIF has ${frameCount} frames; the limit is ${MAX_FRAMES_PER_FILE}.` };
-    }
-
-    // Copy into a fresh ArrayBuffer so the stored bytes don't alias an
-    // adapter-owned buffer (or a larger one the body is a view into).
-    const bytes = body.slice().buffer;
+    const fetchImage: FetchBytes = async (url, init) => {
+      const cached = await options.readCached?.(candidate);
+      signal.throwIfAborted();
+      if (!cached) return options.fetchBytes(url, init);
+      return {
+        url, status: 200,
+        header: (name) => name === 'content-length' ? String(cached.size) : null,
+        readBody: async (limit) => cached.size > limit ? null : new Uint8Array(await cached.arrayBuffer()),
+      };
+    };
+    const downloaded = await downloadImage(candidate, options.readCached ? fetchImage : options.fetchBytes, options.allowedHosts, signal);
+    if (downloaded.kind !== 'image') return downloaded;
+    const { bytes, mimeType, width, height, animated, frameCount } = downloaded;
     const hash = await sha256Hex(bytes);
     if (signal.aborted) throw new ImportAborted();
     const existed = await repository.has(hash);
-    await repository.put(new Blob([bytes], { type: mimeType }), { mimeType, width, height, animated });
+    const put = () => repository.put(new Blob([bytes], { type: mimeType }), { mimeType, width, height, animated });
+    try {
+      await put();
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'QuotaExceededError' && options.relieveQuota)) throw error;
+      await options.relieveQuota();
+      if (signal.aborted) throw new ImportAborted();
+      await put();
+    }
     if (!existed) created.add(hash);
     return {
       kind: 'ok',
