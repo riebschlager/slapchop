@@ -1,10 +1,14 @@
 # Slapchop agent tools
 
-Use the setup below for all three phases. See [Phase 1 · GIF catalog](CATALOG.md)
+Use the setup below for Phases 0–3. See [Phase 1 · GIF catalog](CATALOG.md)
 for indexing, visual search, manual annotation and optional LM Studio setup.
 Run `npm --prefix tools/agent test` for catalog tests with Chromium.
 
-See [Phase 2 · MCP](MCP.md) for stdio startup, Codex registration, image privacy and acceptance tests.
+See [Symmetry over MCP](MCP.md) for setup, Codex registration, privacy,
+transaction examples, timed comparisons and animation exports. After smoke,
+run `npm --prefix tools/agent run adapter-test`, `session-test`, `export-test`
+and `accept` with the same npm prefix. Run acceptance again with `-- --2d`.
+Append `--single-process` to browser arguments on the restricted Mac.
 
 ## Phase 0 · Oracle
 

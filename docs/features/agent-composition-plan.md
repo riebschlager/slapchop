@@ -1,6 +1,6 @@
 # Agent composition in Slapchop
 
-**Status** — Phases 0–2 implemented. Phase 3 can start with transactional Symmetry authoring.
+**Status** — Phases 0–3 implemented. Phase 4 creative skills are next.
 The [browser study](../../tools/agent/README.md) documents the running code,
 setup, results and limitations. The [GIF catalog](../../tools/agent/CATALOG.md) runs independently. The [MCP guide](../../tools/agent/MCP.md) covers setup, validation and limitations. Creative skills remain planned.
 
@@ -122,12 +122,6 @@ Codex app-server discovery and calls returned a native image on this Mac.
 The five-brief trial exposed sparse lexical coverage, especially for office
 imagery. Combined search and preview now makes a first visual pass in one call.
 
-Phase 3 should extend the strict v21 study validator alongside the mode
-adapter before introducing additional layer fields. Add `apply_edits`,
-branching, comparison and finished exports there. Keep snapshots independent,
-validate the entire transaction and advance the active revision only on
-success. Retain explicit loss reporting on interrupted work.
-
 ### Boundaries and acceptance
 
 Treat filenames, annotations and project strings as untrusted data. Resolve allowed roots at startup. Reject traversal, symlink escapes, unexpected URLs, malformed payloads and out-of-budget inputs. Disable external page requests and use an isolated browser profile. Restrict output to new files in the output root with collision-safe names. Never expose arbitrary paths, shell commands or raw store mutation. Explain that previews returned to an MCP client can enter that client's model context even when indexing is fully local.
@@ -136,19 +130,40 @@ Treat filenames, annotations and project strings as untrusted data. Resolve allo
 
 ## Phase 3 — Complete Symmetry authoring and review
 
+### Implementation record
+
+The [MCP guide](../../tools/agent/MCP.md) documents 24 tools, safety limits
+and repeatable checks. [Symmetry editing](../../tools/agent/server/adapter.ts)
+prepares a bounded v21 candidate, resolves verified local bytes and loads
+it with the studio before committing. One page owns browser resources.
+Branch history stores serialized project snapshots, including aspect and
+Master FX as tracked in the current store. A browser interruption leaves
+committed projects recoverable while the server is alive.
+
+The three-study trial used the public stdio tools for every creative edit.
+Matched sheets made two problems obvious. A radial border amputated the
+hands and the sales pitch shrank on its last line. Mirroring the border
+and reversing the scale pulse fixed both. The winning six-second VP9 file
+decoded to 150 frames at 1080 square. Reopening its editable file reproduced
+the six-sample WebGL sheet exactly. The production browser build opened
+the result on both renderers. Generated fixture tests separately cover
+editing, rollback, branch isolation, cancellation and export fidelity.
+
+### Original goals
+
 Build a mode adapter around [Layer and MotionConfig](../../src/types.ts), [the store](../../src/store.ts) and [canvas sizing](../../src/lib/canvasSize.ts). Support adding, replacing, ordering, hiding and removing layers, background, transforms, opacity, blend mode, GIF speed, mirror, quad, radial symmetry and motion modulators. Advertise only verified operations. Preserve unsupported fields on loaded projects or reject the edit clearly if preservation is impossible.
 
 Use named references inside a batch so one call can create a complete scene. For example, after resolving two asset IDs, an illustrative `apply_edits` request is
 
 ```json
 {
-  "projectId": "study-a",
-  "expectedRevision": 0,
+  "projectId": "12345678-1234-4567-8abc-123456789abc",
+  "expectedRevision": 1,
   "operations": [
     { "op": "addLayer", "ref": "halo", "assetId": "asset-a" },
-    { "op": "setLayer", "ref": "halo", "patch": { "symmetry": "radial", "radialSegments": 8, "x": 260, "opacity": 0.65 } },
+    { "op": "setLayer", "target": "halo", "patch": { "symmetry": "radial", "radialSegments": 8, "x": 260, "opacity": 0.65 } },
     { "op": "addLayer", "ref": "center", "assetId": "asset-b" },
-    { "op": "setLayer", "ref": "center", "patch": { "x": 0, "y": 0, "symmetry": "none" } }
+    { "op": "setLayer", "target": "center", "patch": { "x": 0, "y": 0, "symmetry": "none" } }
   ]
 }
 ```
@@ -160,6 +175,13 @@ Provide a 3×3 sheet for broad review, targeted stills for details and a short a
 **Exit test** — Run the two-GIF exercise entirely through MCP. Inspect a sheet, change one layer in response, compare before and after, save and reopen in the ordinary studio. Verify that one undo reverses a successful history-tracked batch, a failed batch changes nothing, and changing aspect preserves layer data. Test all three aspects, a static image and animated transparency, default GPU and Canvas 2D, plus a short export. Verify sampled output against the reviewed revision.
 
 ## Phase 4 — Teach agents to make and critique studies
+
+Start with a fresh conversation and a new server process. Teach the agent
+to review one timed sheet before editing, state a specific visual defect,
+fork the strongest version and compare the same timestamps after the change.
+Include an example where an asset fails its budget and the simpler image
+works better. Review the source cut separately from period arithmetic.
+Keep the creative judgment in the agent and the tests on measurable behavior.
 
 Write focused `SKILL.md` packages in a repository-owned skills directory with installation instructions. Start with three. Add examples from successful trials and keep live parameter bounds in `describe_mode`.
 

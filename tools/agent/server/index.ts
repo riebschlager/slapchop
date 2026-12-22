@@ -6,8 +6,10 @@ import { search } from '../catalog/search.ts';
 import { Session } from './session.ts';
 import { files, aspects, filename, id, stem, Problem } from './files.ts';
 import { board, imageBudget } from './images.ts';
+import { edit, analyze, capabilities, operations, EditError } from './adapter.ts';
+import { exportAnimation, exportShape, type Progress } from './export.ts';
 
-const info = { name: 'slapchop', version: '0.2.0' };
+const info = { name: 'slapchop', version: '0.3.0' };
 const server = new McpServer(info);
 const session = new Session();
 const disk = await files().catch((e) => {
@@ -26,18 +28,26 @@ function tool<S extends z.ZodRawShape>(
   name: string,
   description: string,
   shape: S,
-  run: (args: z.output<z.ZodObject<S>>) => Promise<CallToolResult>,
+  run: (args: z.output<z.ZodObject<S>>, signal: AbortSignal, progress: Progress) => Promise<CallToolResult>,
   studio = false
 ) {
   const schema = z.strictObject(shape);
   server.registerTool(name, { description, inputSchema: schema }, async (args, extra) => {
     try {
-      const execute = () => {
+      const execute = (signal = extra.signal) => {
         extra.signal.throwIfAborted();
-        return run(schema.parse(args));
+        const progressToken = extra._meta?.progressToken;
+        const report: Progress = async (progress, message) => {
+          if (progressToken === undefined) return;
+          await extra.sendNotification({
+            method: 'notifications/progress', params: { progressToken, progress, total: 3, message }
+          });
+        };
+        return run(schema.parse(args), signal, report);
       };
-      return studio ? await session.run(extra.signal, execute) : await execute();
+      return studio ? await session.run(extra.signal, execute, name === 'export_animation' ? 120000 : 45000) : await execute();
     } catch (e) {
+      if (e instanceof EditError) return { ...result(e.details), isError: true };
       const message =
         e instanceof Problem
           ? e.message
@@ -57,9 +67,10 @@ async function picture(
   inputs: Buffer[],
   labels: string[],
   size: number,
-  options: { artifact?: boolean; inline?: boolean }
+  options: { artifact?: boolean; inline?: boolean },
+  columns?: number
 ) {
-  const { data, width, height } = await board(inputs, labels, size);
+  const { data, width, height } = await board(inputs, labels, size, columns);
   const artifact = options.artifact || !options.inline ? await disk.write('preview', data) : undefined;
   const response = result({ ...meta, width, height, bytes: data.length, artifact });
   if (options.inline)
@@ -71,10 +82,12 @@ const mode = {
   mode: 'symmetry',
   aspects,
   coordinates: 'center origin, right/down positive, short side 1080',
-  operations: ['create', 'inspect', 'save', 'open v21 GIF studies', 'close'],
+  operations: ['create_project', 'get_project', 'apply_edits', 'undo', 'redo', 'analyze_loop',
+    'duplicate_project', 'switch_project', 'list_projects', 'compare_variations', 'render_frame',
+    'render_contact_sheet', 'export_animation', 'save_project', 'open_project', 'close_project'],
   previews: 'PNG frame or 1–9 samples in seconds',
-  animationExport: false,
-  limits: { imageBudget, projectMiB: 16, layers: 16, decodedMiPixels: 48, studioTimeoutSeconds: 45 }
+  animationExport: ['gif', 'webm VP9'],
+  limits: { branches: 6, historySteps: 12, historyMiBPerBranch: 32, exportTimeoutSeconds: 120, imageBudget, projectMiB: 16, layers: 16, decodedMiPixels: 48, studioTimeoutSeconds: 45 }
 };
 tool(
   'get_status',
@@ -97,8 +110,8 @@ tool('list_modes', 'List modes available over MCP.', {}, async () => result({ mo
 tool(
   'describe_mode',
   'Show canvas units, document and preview limits.',
-  { mode: z.literal('symmetry') },
-  async () => result(mode)
+  { mode: z.literal('symmetry'), topic: z.enum(['editing','layer','symmetry','motion','effects']).optional() },
+  async ({ topic }) => result(topic ? { [topic]: capabilities[topic] } : { ...mode, ...capabilities })
 );
 tool('get_catalog_stats', 'Count searchable, excluded and annotated assets.', {}, async () =>
   result(await disk.stats())
@@ -218,9 +231,9 @@ tool(
   'create_project',
   'Start a blank Symmetry project. Close the active project first.',
   {
-    aspect: z.enum(aspects).default('9:16')
+    aspect: z.enum(aspects).default('9:16'), name: stem.optional()
   },
-  async (a) => result(await session.create(a.aspect)),
+  async (a) => result(await session.create(a.aspect, undefined, a.name)),
   true
 );
 tool(
@@ -237,7 +250,7 @@ tool(
     filename,
     directory: z.enum(['output', 'import']).default('output')
   },
-  async (a) => result(await session.create('9:16', await disk.read(a.filename, a.directory === 'import'))),
+  async (a) => result(await session.create('9:16', await disk.read(a.filename, a.directory === 'import'), a.filename.split('.')[0])),
   true
 );
 tool(
@@ -247,7 +260,7 @@ tool(
     ...ref,
     stem: stem.default('study')
   },
-  async ({ stem, ...r }) => result(await session.save(r, (data) => disk.write(stem, data))),
+  async ({ stem, ...r }, signal) => result(await session.save(r, data => disk.write(stem, data, undefined, signal))),
   true
 );
 tool(
@@ -262,12 +275,12 @@ tool(
 );
 tool(
   'reset_session',
-  'Stop Chromium and clear the document. Next create/open starts a fresh browser.',
+  'Stop Chromium and clear all branches. Unsaved work requires discard:true.',
   {
     discard: z.boolean().default(false)
   },
   async (a) => {
-    if (session.status().saved === false && !a.discard) throw new Problem('Save or pass discard:true');
+    if (session.list().some(p => !p.saved) && !a.discard) throw new Problem('Save or pass discard:true');
     await session.reset();
     return result(session.status());
   },
@@ -278,6 +291,7 @@ async function render(
   args: {
     projectId?: string;
     expectedRevision?: number;
+    layerId?: string;
     size?: number;
     inline?: boolean;
     artifact?: boolean;
@@ -285,11 +299,11 @@ async function render(
   times: number[],
   sheet: boolean
 ) {
-  const frames = await session.frames(args, times);
+  const frames = await session.frames(args, times, args.layerId);
   return picture(
     {
       projectId: args.projectId,
-      revision: args.expectedRevision,
+      revision: args.expectedRevision, layerId: args.layerId,
       seconds: times,
       backend: session.status().backend
     },
@@ -303,7 +317,7 @@ tool(
   'render_frame',
   'Render one PNG at explicit seconds. Size is longest edge in pixels.',
   {
-    ...ref,
+    ...ref, layerId: z.uuid().optional(),
     seconds,
     size: z.int().min(128).max(960).default(540),
     ...visual
@@ -313,16 +327,72 @@ tool(
 );
 tool(
   'render_contact_sheet',
-  'Render row-major labeled samples. Size is longest tile edge in pixels.',
+  'Render explicit seconds or uniform samples over duration (excludes endpoint). Optional layerId solos even a hidden layer. Size is tile long edge.',
   {
     ...ref,
-    seconds: z.array(seconds).min(1).max(9),
+    layerId: z.uuid().optional(),
+    seconds: z.array(seconds).min(1).max(9).optional(),
+    duration: z.number().positive().max(86400).optional(),
+    samples: z.int().min(1).max(9).default(9),
     size: z.int().min(160).max(384).default(256),
     ...visual
   },
-  async (a) => render(a, a.seconds, true),
+  async a => {
+    if (!!a.seconds === !!a.duration) throw new Problem('Choose seconds or duration for uniform samples.');
+    return render(a, a.seconds ?? Array.from({ length: a.samples }, (_, i) => i * a.duration / a.samples), true);
+  },
   true
 );
+
+tool('apply_edits', 'Apply an ordered Symmetry batch atomically. Use describe_mode for valid operations and patches. Later batches target returned UUIDs.',
+  // Publish the exact schema, but let edit() parse operations so callers get
+  // indexed recovery details even on out-of-range or unknown patch fields.
+  { ...ref, operations: z.unknown().meta(z.toJSONSchema(operations, { target: 'draft-7' })) }, async (a, signal) => {
+    const json = session.json(a);
+    let library: Library;
+    const next = await edit(json, session.template(), a.operations, async key => {
+      signal.throwIfAborted();
+      library ??= await disk.library();
+      return library.bytes(key);
+    });
+    return result({ ...await session.commit(a, 'edit', next.json), refs: next.refs });
+  }, true);
+for (const action of ['undo', 'redo'] as const)
+  tool(action, action + ' one batch on the active branch. Returns a fresh revision.', ref,
+    async a => result(await session.commit(a, action)), true);
+
+tool('analyze_loop', 'Check source and modulation periods against duration in seconds. Inspect the seam visually too.',
+  { ...ref, duration: z.number().positive().max(86400) },
+  async a => result({ projectId: a.projectId, revision: a.expectedRevision,
+    ...analyze(session.json(a), a.duration, session.get(a).layers) }), true);
+
+tool('duplicate_project', 'Fork and activate an independent variation with empty history. Source stays open.',
+  { ...ref, name: stem.default('Variation') }, async a => result(session.duplicate(a, a.name)), true);
+tool('list_projects', 'List branches, active marker and history depths.', {},
+  async () => result({ projects: session.list() }), true);
+tool('switch_project', 'Activate the target reference without discarding any changes.', ref,
+  async a => result(await session.switch(a)), true);
+tool('compare_variations', 'Columns are branches A–C in request order. Rows are matched times in seconds.',
+  { projects: z.array(z.strictObject(ref)).min(2).max(3), seconds: z.array(seconds).min(1).max(3),
+    size: z.int().min(160).max(384).default(256), ...visual },
+  async a => {
+    const columns = [];
+    const projects = [];
+    for (const [i, project] of a.projects.entries()) {
+      const frames = await session.frames(project, a.seconds, undefined, true);
+      columns.push(frames);
+      projects.push({ label: 'ABC'[i], projectId: project.projectId, revision: project.expectedRevision,
+        backend: session.status().backend, name: session.list().find(p => p.projectId === project.projectId).name });
+    }
+    return picture({ projects, seconds: a.seconds }, a.seconds.flatMap((_, i) => columns.map(c => c[i])),
+      a.seconds.flatMap(t => projects.map(p => p.label + ' ' + t.toFixed(3) + 's')), a.size, a, projects.length);
+  }, true);
+tool('export_animation', 'Encode the referenced revision locally at i × duration / frames, excluding the endpoint.',
+  { ...ref, ...exportShape }, async (a, signal, report) => {
+    await report(0, 'Loading the reviewed revision');
+    const output = await exportAnimation(await session.activePage(a), disk, a, signal, report);
+    return result({ projectId: a.projectId, revision: a.expectedRevision, ...output });
+  }, true);
 
 const stop = async () => {
   await session.shutdown();

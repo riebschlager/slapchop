@@ -1,6 +1,6 @@
 import { CANVAS_ASPECTS } from '../../../src/lib/canvasSize.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, stat, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, stat, realpath, open, unlink } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { bytesAt, preview, resolveAsset, validateManifest } from '../catalog/storage.ts';
@@ -94,6 +94,22 @@ export async function files(env = process.env) {
       z.array(z.string().max(1024)).max(256).parse(asset.aliases);
     }
     const assets = manifest.assets.filter((a) => a.measured && a.paths.length);
+    async function verified(key: string) {
+      const asset = assets.find((a) => a.id === key);
+      if (
+        !asset ||
+        asset.paths.some((p) => isAbsolute(p) || p.split('/').includes('..') || !/\.gif$/i.test(p))
+      )
+        throw new Problem('Unknown or unsafe asset');
+      try {
+        if ((await realpath(source)) !== source) throw Error();
+        const bytes = await resolveAsset(source, asset);
+        preflight(bytes);
+        return { asset, bytes };
+      } catch {
+        throw new Problem('Missing or changed GIF ' + key + '. Reindex the catalog.');
+      }
+    }
     return {
       assets,
       notes,
@@ -104,21 +120,8 @@ export async function files(env = process.env) {
         manual: assets.filter((a) => notes[a.id]).length,
         automated: assets.filter((a) => a.vision).length
       },
-      async verify(key: string) {
-        const asset = assets.find((a) => a.id === key);
-        if (
-          !asset ||
-          asset.paths.some((p) => isAbsolute(p) || p.split('/').includes('..') || !/\.gif$/i.test(p))
-        )
-          throw new Problem('Unknown or unsafe asset');
-        try {
-          if ((await realpath(source)) !== source) throw Error();
-          preflight(await resolveAsset(source, asset));
-        } catch {
-          throw new Problem('Missing or changed GIF ' + key + '. Reindex the catalog.');
-        }
-        return asset;
-      },
+      verify: async (key: string) => (await verified(key)).asset,
+      bytes: async (key: string) => (await verified(key)).bytes,
       image: (key: string, kind: 'sheet' | 'thumb') =>
         bytesAt(catalog, preview(catalog, key, kind), 2 * 1024 ** 2)
     };
@@ -138,13 +141,28 @@ export async function files(env = process.env) {
         throw new Problem('Missing, unsafe or oversized project. Check filename and directory.');
       }
     },
-    async write(prefix: string, data: string | Buffer) {
-      if (Buffer.byteLength(data) > max || (await realpath(output)) !== output)
+    async write(prefix: string, data: string | Buffer, animation?: 'gif' | 'webm', signal?: AbortSignal) {
+      const limit = animation ? 32 * 1024 ** 2 : max;
+      if (Buffer.byteLength(data) > limit || (await realpath(output)) !== output)
         throw new Problem('Unsafe output or file too large');
-      const name =
-        stem.parse(prefix) + '-' + randomUUID() + (typeof data === 'string' ? '.slapchop' : '.png');
-      await writeFile(join(output, name), data, { flag: 'wx', mode: 0o600 });
-      return name;
+      const extension = animation ? z.enum(['gif', 'webm']).parse(animation)
+        : typeof data === 'string' ? 'slapchop' : 'png';
+      const name = stem.parse(prefix) + '-' + randomUUID() + '.' + extension;
+      const path = join(output, name);
+      signal?.throwIfAborted();
+      const file = await open(path, 'wx', 0o600);
+      try {
+        try {
+          await file.writeFile(data, { signal });
+        } finally {
+          await file.close();
+        }
+        signal?.throwIfAborted();
+        return name;
+      } catch (error) {
+        if (await realpath(output) === output) await unlink(path);
+        throw error;
+      }
     }
   };
 }

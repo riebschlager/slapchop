@@ -3,6 +3,7 @@ import { copyFile, mkdir, mkdtemp, symlink, writeFile, readFile } from 'node:fs/
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { connect } from './client.ts';
+import { author } from './author.checks.ts';
 import { demo } from '../catalog/demo.ts';
 
 await mkdir('tmp', { recursive: true });
@@ -61,8 +62,7 @@ try {
   await call('search_assets', { contrast: ids[0], filters: { minDuration: 10 } });
   await call('inspect_asset', { id: 'f'.repeat(64) }, true);
   const stale = manifest.assets.find((asset: { id: string }) => asset.id === ids[0]);
-  for (const name of stale.paths) await writeFile(source + '/' + name, 'changed');
-  await call('inspect_asset', { id: ids[0] }, true);
+
   const blank = await call('create_project');
   console.log(await status());
   assert.deepEqual(blank.data.layers, []);
@@ -107,9 +107,16 @@ try {
   assert.deepEqual(first, await frame(ref(reopened.data), 0));
   assert.deepEqual(second, await frame(ref(reopened.data), 0.35));
   assert.equal(z.object({ starts: z.number() }).parse(await status()).starts, 1);
+  await call('close_project', ref(reopened.data));
+  await author({ client, call }, output, imports, async () => {
+    for (const name of stale.paths) await writeFile(source + '/' + name, 'changed');
+    await call('inspect_asset', { id: ids[0] }, true);
+    return ids[0];
+  });
+  const starts = z.object({ starts: z.number() }).parse(await status()).starts;
   await call('reset_session');
   await call('create_project', { aspect: '16:9' });
-  assert.equal(z.object({ starts: z.number() }).parse(await status()).starts, 2);
+  assert.equal(z.object({ starts: z.number() }).parse(await status()).starts, starts + 1);
   await call('reset_session', { discard: true });
   const cancel = new AbortController();
   const request = client.callTool({ name: 'create_project', arguments: {} }, undefined, {

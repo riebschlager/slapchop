@@ -2,8 +2,7 @@ import sharp from 'sharp';
 import { Problem } from './files.ts';
 
 export const imageBudget = 1500000;
-export async function board(inputs: Buffer[], labels: string[], size: number) {
-  const cols = Math.ceil(Math.sqrt(inputs.length));
+export async function board(inputs: Buffer[], labels: string[], size: number, cols = Math.ceil(Math.sqrt(inputs.length))) {
   const rows = Math.ceil(inputs.length / cols);
   const background = '#15122b';
   const tiles = [];

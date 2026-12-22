@@ -122,11 +122,15 @@ folder, generates timed previews and ranks candidates by appearance,
 motion and optional annotations. Run `npm --prefix tools/agent run catalog -- demo`
 after the same setup. Indexing and search work offline. Only an explicit
 enrichment command sends contact sheets to a local LM Studio instance.
-The [Phase 2 MCP server](tools/agent/MCP.md) gives a local client access to
-catalog search, inline visual review and an isolated Symmetry session.
+The [local MCP server](tools/agent/MCP.md) lets a client search the catalog,
+edit Symmetry layers and Master FX in undoable batches, compare variations
+at matched times, check loop periods and export GIF or WebM/VP9 animations.
+Save self-contained v21 studies for continued editing in either studio.
+The optional server uses a disposable browser and separate read-only input
+and writable output directories.
 After the smoke test, run `npm --prefix tools/agent run accept` to exercise
 the stdio client with generated fixtures. Requested images and annotations
-may enter a remote model's context. All three tools stay outside the studio build.
+may enter a remote model's context. The agent tools stay outside the studio build.
 
 ## Modes
 
