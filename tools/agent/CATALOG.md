@@ -28,6 +28,55 @@ launch, append `--single-process` to browser commands and use
 with trusted media. Catalog commands below assume the tools/agent directory.
 Use absolute paths when calling npm with --prefix from elsewhere.
 
+## Automatic updates
+
+After installing both packages with `npm ci` and installing Playwright Chromium,
+use these commands from **the repository root** or **tools/agent**. Run one at a time.
+
+```sh
+npm run catalog:watch    # continuous index and enrichment, Ctrl-C to stop
+npm run catalog:sync     # index once, no vision
+npm run catalog:enrich   # process all pending images in the existing manifest
+```
+
+These read the [local MCP configuration](MCP.md#register-with-codex) from
+`.codex/config.toml` and inherit its `--single-process` setting for trusted GIFs.
+Alternatively export both `SLAP_SOURCE` and `SLAP_CATALOG` as absolute paths.
+The existing manifest's folder selection is reused. A new catalog scans the
+entire source. Subfolders are recursive. To add a new top-level folder to a
+restricted selection, stop the watcher and specify **the complete list**:
+
+```sh
+SLAP_FOLDERS='originals,dance,new-set' npm run catalog:watch
+```
+
+A successful index saves this selection. Omitted paths become missing.
+A writer lock protects the catalog during watch, sync, index and enrichment.
+MCP searches can continue and read each published manifest without a restart.
+After a crash allow a minute for the lock to expire. Keep synced folders
+available offline. The watcher runs in the foreground only.
+
+The watcher polls GIF metadata every two seconds while idle, waits for two
+matching snapshots and rechecks before publishing. A missing directory delays
+the scan. The watcher rechecks the full library every 30 minutes. Per-file
+errors appear in the report and don't stop other GIFs. One-shot commands exit
+2 on partial success. It processes one pending vision job between scans,
+skips cached annotations and retries unavailable services after a minute.
+Failed assets are retried in later batches. Existing manual fields always win.
+
+- On macOS with Xcode command line tools, the default `apple-vision` runs
+  Swift and Vision on a cached thumbnail locally. It records up to eight
+  subject labels at confidence 0.25 or higher. Some frames yield no labels.
+  It preserves current LM Studio descriptions. No model download or server
+  is needed for this mode.
+- For motion descriptions, load a trusted local vision model in LM Studio
+  and run `SLAP_MODEL=auto npm run catalog:watch` (the default on other
+  platforms). Auto requires exactly one loaded vision instance. Otherwise
+  set `SLAP_MODEL` to its instance ID. Set `SLAP_PORT` for a port other
+  than 1234. LM Studio receives timed contact sheets on loopback. Successful
+  descriptions replace Apple labels. Avoid servers that forward requests.
+- Use `SLAP_MODEL=off npm run catalog:watch` for indexing only.
+
 ## Index and inspect
 
 ```sh
@@ -149,7 +198,7 @@ npm run -s catalog -- inspect "$ID" --catalog tmp/demo-catalog
 npm run -s catalog -- enrich --catalog "$CAT" --model "$MODEL" --limit 10
 ```
 
-Only enrich posts a labeled sheet and duration. No source GIFs, paths or
+LM Studio enrichment posts a labeled sheet and duration. No source GIFs, paths or
 manual notes enter the prompt. The adapter retries twice with backoff and
 120 s per attempt, saves each success and leaves existing notes on failure.
 Repeat to advance through stale or missing entries. The default batch is ten.
@@ -199,5 +248,5 @@ the frantic red brief, leaving no real hits. The original demo returns a
 red burst and plume. These are exploratory results on partially annotated
 data. Test unseen briefs and review more annotations before judging recall.
 
-[Phase 2 MCP](MCP.md) reuses this index read-only. Reindex with the CLI when
+[Phase 2 MCP](MCP.md) reuses this index read-only. Run the watcher or reindex with the CLI when
 a GIF changes. The server checks source hashes before returning previews.

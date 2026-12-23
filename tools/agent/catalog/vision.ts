@@ -1,3 +1,4 @@
+import { classify } from './apple.ts';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fields, type Notes, type Overrides } from './types.ts';
@@ -52,12 +53,12 @@ export function validateOverrides(result: Overrides): Overrides {
   return result;
 }
 
-async function request(port: number, path: string, body?: object) {
+async function request(port: number, path: string, body?: object, signal?: AbortSignal) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid loopback port');
   const response = await fetch('http://127.0.0.1:' + port + path, {
     method: body ? 'POST' : 'GET',
     redirect: 'error',
-    signal: AbortSignal.timeout(body ? 120000 : 5000),
+    signal: AbortSignal.any([AbortSignal.timeout(body ? 120000 : 5000), ...(signal ? [signal] : [])]),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   }).catch((e) => {
@@ -80,16 +81,29 @@ export async function models(port: number) {
   return loaded;
 }
 
-export async function enrich(dir: string, port: number, model: string, limit: number, force = false) {
+export async function enrich(
+  dir: string,
+  port: number,
+  model: string,
+  limit: number,
+  force = false,
+  options: { signal?: AbortSignal; skip?: Set<string> } = {}
+) {
   const manifest = await load(dir);
-  const selected = (await models(port)).find((m) => m.model === model);
+  const apple = model === 'apple-vision';
+  const available = apple ? [{ model, variant: 'VNClassifyImageRequest' }] : await models(port);
+  const selected =
+    model === 'auto' && available.length === 1 ? available[0] : available.find((m) => m.model === model);
   if (!selected) throw Error('Select a loaded vision instance from models');
+  model = selected.model;
   const errors: { id: string; error: string }[] = [];
   let completed = 0;
   for (const a of manifest.assets) {
     if (completed + errors.length >= limit) break;
-    if (!a.paths.length || !a.measured) continue;
+    options.signal?.throwIfAborted();
+    if (!a.paths.length || !a.measured || options.skip?.has(a.id)) continue;
     const v = a.vision;
+    if (apple && v && v.model !== model && v.analyzer === a.analyzer) continue;
     if (
       !force &&
       v?.model === model &&
@@ -98,38 +112,56 @@ export async function enrich(dir: string, port: number, model: string, limit: nu
       v.analyzer === a.analyzer
     )
       continue;
-    const sheet = await readFile(preview(dir, a.id, 'sheet'));
-    const body = {
-      model,
-      temperature: 0.2,
-      max_tokens: 1200,
-      response_format: { type: 'json_schema', json_schema: { name: 'annotation', strict: true, schema } },
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: instruction + ' Duration ' + a.measured.duration + ' ms.' },
-            { type: 'image_url', image_url: { url: 'data:image/png;base64,' + sheet.toString('base64') } }
-          ]
-        }
-      ]
-    };
     let result: Notes | undefined;
-    for (let i = 0; i < 3; i++) {
-      try {
-        const response = await request(port, '/v1/chat/completions', body);
-        result = notes(JSON.parse(response.choices[0].message.content));
-        break;
-      } catch (e) {
-        if (i === 2) errors.push({ id: a.id, error: String(e).slice(0, 200) });
-        else await new Promise((resolve) => setTimeout(resolve, 250 * (i + 1)));
-      }
+    try {
+      result = apple
+        ? notes(await classify(await readFile(preview(dir, a.id, 'thumb')), options.signal))
+        : await describe(dir, a.id, a.measured.duration, port, model, options.signal);
+    } catch (e) {
+      options.signal?.throwIfAborted();
+      errors.push({ id: a.id, error: String(e).slice(0, 200) });
+      continue;
     }
-    if (result) {
-      a.vision = { ...selected, prompt, analyzer: a.analyzer, date: new Date().toISOString(), notes: result };
-      await atomic(join(dir, 'manifest.json'), manifest);
-      completed++;
-    }
+    options.signal?.throwIfAborted();
+    a.vision = { ...selected, prompt, analyzer: a.analyzer, date: new Date().toISOString(), notes: result };
+    await atomic(join(dir, 'manifest.json'), manifest);
+    completed++;
   }
   return { completed, errors };
+}
+
+async function describe(
+  dir: string,
+  id: string,
+  duration: number,
+  port: number,
+  model: string,
+  signal?: AbortSignal
+) {
+  const sheet = await readFile(preview(dir, id, 'sheet'));
+  const body = {
+    model,
+    temperature: 0.2,
+    max_tokens: 1200,
+    response_format: { type: 'json_schema', json_schema: { name: 'annotation', strict: true, schema } },
+    messages: [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: instruction + ' Duration ' + duration + ' ms.' },
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,' + sheet.toString('base64') } }
+        ]
+      }
+    ]
+  };
+  for (let i = 0; ; i++) {
+    try {
+      const response = await request(port, '/v1/chat/completions', body, signal);
+      return notes(JSON.parse(response.choices[0].message.content));
+    } catch (e) {
+      signal?.throwIfAborted();
+      if (i === 2) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 250 * (i + 1)));
+    }
+  }
 }

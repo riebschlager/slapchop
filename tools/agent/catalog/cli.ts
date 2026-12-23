@@ -1,3 +1,4 @@
+import { withWriter } from './writer.ts';
 import { parseArgs } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -37,11 +38,11 @@ async function main() {
   if (!Number.isInteger(limit) || limit < 1) throw Error('Expected positive limit');
   if (command === 'index') {
     if (!v.source) throw Error('Specify --source DIR');
-    return index(v.source, dir, v.folders?.split(','));
+    return withWriter(dir, () => index(v.source, dir, v.folders?.split(',')));
   }
   if (command === 'enrich') {
     if (!v.model) throw Error('Specify --model INSTANCE');
-    return enrich(dir, port, v.model, limit, v.force);
+    return withWriter(dir, () => enrich(dir, port, v.model, limit, v.force));
   }
   if (command === 'demo') console.error(await demo());
   const { assets } = await load(dir);

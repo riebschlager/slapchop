@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "catalog:sync": "npm --prefix tools/agent run catalog:sync",
+    "catalog:watch": "npm --prefix tools/agent run catalog:watch",
+    "catalog:enrich": "npm --prefix tools/agent run catalog:enrich",
     "dev": "vite --port=3000",
     "build": "vite build",
     "build:pages": "vite build --base=/slapchop/",

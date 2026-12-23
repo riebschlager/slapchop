@@ -120,8 +120,12 @@ Add `-- --headed` for visible review. Outputs go to `tools/agent/tmp/`.
 The [Phase 1 GIF catalog](tools/agent/CATALOG.md) indexes a read-only
 folder, generates timed previews and ranks candidates by appearance,
 motion and optional annotations. Run `npm --prefix tools/agent run catalog -- demo`
-after the same setup. Indexing and search work offline. Only an explicit
-enrichment command sends contact sheets to a local LM Studio instance.
+after the same setup. From the repository root, run `npm run catalog:watch`
+to keep the [configured library](tools/agent/CATALOG.md#automatic-updates)
+indexed and tagged while you work. Use `npm run catalog:sync` for a single
+index pass or `npm run catalog:enrich` to tag pending assets. macOS uses
+Apple Vision locally by default. LM Studio can describe timed contact sheets
+via loopback. Indexing and search work offline.
 The [local MCP server](tools/agent/MCP.md) lets a client search the catalog,
 edit Symmetry layers and Master FX in undoable batches, compare variations
 at matched times, check loop periods and export GIF or WebM/VP9 animations.

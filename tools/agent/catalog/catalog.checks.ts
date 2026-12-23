@@ -1,3 +1,5 @@
+import { watchLibrary } from './watch.ts';
+import { withWriter } from './writer.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
@@ -7,7 +9,7 @@ import { GifWriter } from 'omggif';
 import { fixtures, print } from '../fixtures.ts';
 import { measure } from './measure.ts';
 import { preflight, maxBytes } from './preflight.ts';
-import { index, load, atomic, preview, resolveAsset } from './storage.ts';
+import { index, snapshot, load, atomic, preview, resolveAsset } from './storage.ts';
 import { effective, search } from './search.ts';
 import { enrich, notes, overrides } from './vision.ts';
 import { fields, type Asset } from './types.ts';
@@ -163,3 +165,86 @@ test('checkpoint, restore, aliases, studio timing and compositing, vision cache 
   assert.equal(effective(enriched, await overrides(out)).description, 'artist');
   assert.deepEqual(await readFile(join(src, 'c.gif')), Buffer.from(star.data, 'base64'));
 });
+
+test(
+  'watcher waits for stable GIFs, serializes writes and survives an offline model',
+  { timeout: 30000 },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'slap-watch-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const source = join(root, 'src'),
+      dir = join(root, 'catalog');
+    const folder = join(source, 'chosen');
+    await mkdir(folder, { recursive: true });
+    const file = join(folder, 'test.GIF');
+    const data = Buffer.from(fixtures().eye.data, 'base64');
+    await writeFile(join(source, 'ignored.gif'), data);
+    const folders = ['chosen'];
+    const initial = await snapshot(source, folders);
+    await writeFile(file, 'partial');
+    await assert.rejects(index(source, dir, folders, undefined, undefined, initial), /changed during/);
+    await assert.rejects(load(dir), /Missing/);
+    const controller = new AbortController();
+    const reports: object[] = [];
+    let online = false,
+      posts = 0;
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+      if (!online) throw Error('offline');
+      if (url.endsWith('/models'))
+        return Response.json({
+          models: [{ capabilities: { vision: true }, key: 'local', loaded_instances: [{ id: 'test' }] }]
+        });
+      posts++;
+      const content = JSON.stringify({
+        ...Object.fromEntries(fields.map((k) => [k, []])),
+        description: 'eye',
+        confidence: null
+      });
+      return Response.json({ choices: [{ message: { content } }] });
+    });
+    const waitFor = async (key: string, count: number) => {
+      for (let i = 0; i < 500; i++) {
+        if (reports.filter((r) => key in r).length >= count) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.fail(JSON.stringify(reports));
+    };
+    await withWriter(dir, async () => {
+      await assert.rejects(
+        withWriter(dir, async () => {}),
+        /busy/
+      );
+      const running = watchLibrary(
+        { source, dir, folders, model: 'auto', port: 1234 },
+        controller.signal,
+        40,
+        (message) => reports.push(message)
+      );
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        await writeFile(file, data);
+        await waitFor('waiting', 1);
+        assert.deepEqual(
+          (await load(dir)).assets.map((a) => a.paths),
+          [['chosen/test.GIF']]
+        );
+        online = true;
+        await rename(file, join(folder, 'renamed.gif'));
+        await waitFor('completed', 1);
+        assert.equal((await load(dir)).assets[0].vision.model, 'test');
+        await writeFile(file, data);
+        await waitFor('indexed', 3);
+        assert.equal((await load(dir)).assets[0].paths.length, 2);
+        await rm(file);
+        await rm(join(folder, 'renamed.gif'));
+        await waitFor('indexed', 4);
+        assert.equal((await load(dir)).assets[0].paths.length, 0);
+        assert.equal(posts, 1);
+      } finally {
+        controller.abort();
+        await running;
+      }
+    });
+    await withWriter(dir, async () => assert.equal((await load(dir)).assets.length, 1));
+  }
+);

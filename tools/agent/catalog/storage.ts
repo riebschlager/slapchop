@@ -90,6 +90,19 @@ async function discover(root: string, folder: string, paths: Set<string>) {
   }
 }
 
+// Poll metadata only. Cloud folders can drop native filesystem events.
+export async function snapshot(source: string, folders: string[]) {
+  const root = await realpath(source);
+  const paths = new Set<string>();
+  for (const folder of folders) await discover(root, folder, paths);
+  const rows = [];
+  for (const path of [...paths].sort()) {
+    const info = await lstat(join(root, path));
+    rows.push([path, info.size, info.mtimeMs, info.ctimeMs, info.ino]);
+  }
+  return hash(JSON.stringify(rows));
+}
+
 // Resolve existing ancestors before creating anything, including through symlinked parents.
 async function canonical(path: string): Promise<string> {
   try {
@@ -111,7 +124,8 @@ export async function index(
   dir: string,
   folders = ['.'],
   signal?: AbortSignal,
-  onCheckpoint?: (id: string) => void
+  onCheckpoint?: (id: string) => void,
+  expectedSnapshot?: string
 ) {
   const root = await realpath(source),
     out = await canonical(resolve(dir));
@@ -209,6 +223,8 @@ export async function index(
       assets: [...assets.values()].sort((a, b) => a.id.localeCompare(b.id)),
       errors
     };
+    if (expectedSnapshot && (await snapshot(root, folders)) !== expectedSnapshot)
+      throw Error('Source changed during indexing. Waiting for stable files.');
     await atomic(file, manifest);
     return {
       files: paths.size,
