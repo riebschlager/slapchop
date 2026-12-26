@@ -1,8 +1,8 @@
 # Agent composition in Slapchop
 
-**Status** — Phases 0–3 implemented. Phase 4 creative skills are next.
+**Status** — Phases 0–4 complete. The creative trial, artist handoff and fresh-session revision passed.
 The [browser study](../../tools/agent/README.md) documents the running code,
-setup, results and limitations. The [GIF catalog](../../tools/agent/CATALOG.md) runs independently. The [MCP guide](../../tools/agent/MCP.md) covers setup, validation and limitations. Creative skills remain planned.
+setup, results and limitations. The [GIF catalog](../../tools/agent/CATALOG.md) runs independently. The [MCP guide](../../tools/agent/MCP.md) covers setup, validation and limitations. See the [Codex skills guide](../../tools/agent/SKILLS.md) for installation and the trial.
 
 ## What success looks like
 
@@ -175,6 +175,63 @@ Provide a 3×3 sheet for broad review, targeted stills for details and a short a
 **Exit test** — Run the two-GIF exercise entirely through MCP. Inspect a sheet, change one layer in response, compare before and after, save and reopen in the ordinary studio. Verify that one undo reverses a successful history-tracked batch, a failed batch changes nothing, and changing aspect preserves layer data. Test all three aspects, a static image and animated transparency, default GPU and Canvas 2D, plus a short export. Verify sampled output against the reviewed revision.
 
 ## Phase 4 — Teach agents to make and critique studies
+
+### Implementation record
+
+The [three repository skills](../../skills/) separate brief and session
+management, Symmetry direction and visual critique. The [installation guide](../../tools/agent/SKILLS.md)
+covers updates, removal, the exact trial prompt and the artist handoff.
+All three passed skill-creator validation in the checkout and through local
+links. Codex app-server listed all three enabled. Instructions were checked
+against the 24-tool server, live Symmetry description and tool schemas.
+
+Technical checks only. The Phase 3 stdio acceptance and VP9 export checks
+passed on software WebGL and Canvas 2D with trusted fixtures in single-process
+Chromium. Live MCP checks included catalog thumbnails and timed inspection,
+importing Oracle, forking after sheet review, reducing star opacity, comparing
+the blink at matched times and inspecting the seam. A separate Oracle portrait
+fixture yielded an eight-second 720×1280 VP9 file with 192 decoded frames.
+Three sampled WebGL poses matched byte for byte as a sheet after save/open.
+The agent package typecheck reported TS2322 in unrelated in-progress
+`server/paintSchema.ts`. No server or studio changes were needed for these skills.
+
+**Acceptance complete.** The artist confirmed that a fresh session resumed the
+edited copy, preserved the layer change and delivered a verified revision.
+Keep private inputs and generated files outside version control.
+
+- [x] Fresh conversation and new server with only installed skills and the
+  opening brief plus deliverable instructions. Verify three labeled structures,
+  matched comparison, preserved winner and targeted before/after revision,
+  refined preview, editable project, eight-second portrait video and rationale.
+- [x] Artist opens the self-contained winner, modifies a layer and saves a copy.
+- [x] Another fresh conversation and server resume that copy without chat
+  history, preserve the artist change and deliver a verified follow-up revision.
+
+The 1997 internet devotion trial began with zero browser starts and no projects.
+The artist approved the compositions. Welcome, Our Lady of Static and Dream
+Network were saved separately and compared at 1, 3.25 and 6 seconds. In the
+winning study the hands braided into a wreath and opened into rays. At 3.25
+seconds the frame cut off fingertips. A fork tightened the halo and scaled the
+TV with it, keeping the gesture visible at the same timestamps.
+
+Revision 9 produced the nine-frame preview, editable winner and VP9 export.
+MCP reopened the winner with identical layer data and matching sampled poses.
+All seven periods aligned. Review covered both sides of the seam and individual
+GIF restarts. ffprobe decoded 192 frames at 720×1280, 24 fps over 8 seconds.
+Continuous playback was not reviewed.
+
+Local output filenames in trial order
+
+- `A_Welcome-de7c6d4a-b1ec-4813-8890-f6513193421e.slapchop`
+- `B_OurLadyOfStatic-11059322-a017-41c8-93a6-1ed593410dd9.slapchop`
+- `C_DreamNetwork-828bb846-1e3a-4143-bf43-5cb0f8bc7b1f.slapchop`
+- `preview-3a650bc2-33eb-413f-b8a5-a999ccacd717.png` (studies)
+- `preview-cadadac4-9e1e-4ed4-be4a-05fb5ab56b72.png` (revision comparison)
+- `preview-eaa60c5b-60d4-4478-a13d-3806ea1fce4c.png` (refined preview)
+- `OurLadyOfStatic-689279bc-1b9d-4279-b1dd-79d6069920f8.slapchop`
+- `OurLadyOfStatic-d51b82a4-0ad5-41d1-971a-bac2a9b968c5.webm`
+
+### Original goals
 
 Start with a fresh conversation and a new server process. Teach the agent
 to review one timed sheet before editing, state a specific visual defect,

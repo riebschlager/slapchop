@@ -1,5 +1,6 @@
 # Slapchop agent tools
 
+For Phase 4 see [Codex skills and the creative trial](SKILLS.md).
 Use the setup below for Phases 0–3. See [Phase 1 · GIF catalog](CATALOG.md)
 for indexing, visual search, manual annotation and optional LM Studio setup.
 Run `npm --prefix tools/agent test` for catalog tests with Chromium.

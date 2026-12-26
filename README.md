@@ -136,6 +136,11 @@ After the smoke test, run `npm --prefix tools/agent run accept` to exercise
 the stdio client with generated fixtures. Requested images and annotations
 may enter a remote model's context. The agent tools stay outside the studio build.
 
+[Install the three Codex skills](tools/agent/SKILLS.md) to compose Symmetry
+studies from a brief, compare timed renders and revise a saved project.
+The guide includes the [independent creative trial](tools/agent/SKILLS.md#independent-creative-trial)
+and artist handoff.
+
 ## Modes
 
 Each mode can define its own scene model, features, Inspector, and document fields.

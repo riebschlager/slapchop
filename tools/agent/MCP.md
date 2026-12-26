@@ -84,6 +84,10 @@ To uninstall, remove just these TOML tables and restart the client. Keep
 projects and catalogs you want before clearing the ignored tmp folder.
 See [Codex MCP configuration](https://developers.openai.com/codex/mcp/).
 
+For creative work, [install the Codex skills](SKILLS.md) after registration.
+The [independent trial](SKILLS.md#independent-creative-trial) requires a new
+conversation and a new server process. The technical checks above are separate.
+
 ## Tool contract
 
 `tools/list` publishes the strict schemas from [server/index.ts](server/index.ts).
