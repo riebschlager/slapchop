@@ -72,7 +72,8 @@ export class PaintDabCursor {
   private holdStart: number | null = null;
   private holdFrame = 1;
   private index = 0;
-  constructor(private spacing: number) { this.nextDistance = spacing; }
+  private spacing: number;
+  constructor(spacing: number) { this.spacing = this.nextDistance = spacing; }
 
   append(points: PaintPoint[], timing?: { total: number; duration: number }, end = points.length): PaintDab[] {
     const result: PaintDab[] = [];

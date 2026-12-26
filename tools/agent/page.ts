@@ -2,7 +2,7 @@ import { getDocumentSnapshot, useStore } from '../../src/store';
 import { createProjectBlob, openProject } from '../../src/lib/project';
 import { exportGif } from '../../src/lib/gifExport';
 import { getExportSize, type CanvasAspect } from '../../src/lib/canvasSize';
-import { getRendererStatus, renderExportFrame, startRenderLoop } from '../../src/renderer/loop';
+import { getRendererStatus, releaseExportPaint, renderExportFrame, startRenderLoop } from '../../src/renderer/loop';
 import { suspendLivePreviewRendering } from '../../src/renderer/livePreviewSuspension';
 import { exportVideo } from '../../src/lib/videoExport';
 import { planVideoExport } from '../../src/lib/videoCapabilities';
@@ -63,6 +63,13 @@ function describe() {
   const { appMode, canvasAspect, canvasBg, layers, masterFx } = snapshot();
   return {
     appMode, canvasAspect, canvasBg, masterFx,
+    ...(appMode === 'gif-paint' && { paint: {
+      ...state().paint,
+      assets: state().paint.assets.map(({ id, name, retired, gifData }) => ({
+        id, name, retired, frames: gifData.frames.length, durationMs: gifData.totalDurationMs,
+        width: gifData.width, height: gifData.height
+      }))
+    } }),
     layers: layers.map(({ src, gifData, ...layer }) => {
       if (!src || !gifData) throw new Error('Missing animated source for ' + layer.name);
       return { ...layer, delays: gifData.frames.map(f => f.delayMs) };
@@ -74,7 +81,11 @@ function frame(time: number) {
   if (!Number.isFinite(time) || time < 0) throw new Error('Expected seconds >= 0');
   const doc = snapshot();
   const { width, height } = getExportSize(doc.canvasAspect, 'compact');
-  renderExportFrame(canvas, time, doc, width, height);
+  try {
+    renderExportFrame(canvas, time, doc, width, height);
+  } finally {
+    if (doc.appMode === 'gif-paint') releaseExportPaint(canvas);
+  }
   return canvas;
 }
 
@@ -152,6 +163,13 @@ const studio = {
     let blob: Blob | null;
     let codec = 'GIF';
     let bitrate: number | undefined;
+    let paintTarget: HTMLCanvasElement;
+    const render = options.renderFrame;
+    options.renderFrame = target => {
+      paintTarget = target;
+      render(target);
+    };
+    try {
     if (format === 'gif') {
       blob = await exportGif(options);
     } else {
@@ -160,6 +178,9 @@ const studio = {
       codec = plan.encoderConfig.codec;
       bitrate = plan.encoderConfig.bitrate;
       blob = await exportVideo(format, { ...options, encoderConfig: plan.encoderConfig });
+    }
+    } finally {
+      if (doc.appMode === 'gif-paint' && paintTarget) releaseExportPaint(paintTarget);
     }
     if (!blob?.size || index !== frames) return { error: 'Incomplete animation' };
     if (blob.size > 32 * 1024 ** 2) return { error: 'Over 32 MiB. Reduce size, duration or fps.' };

@@ -1,4 +1,4 @@
-import { buildPaintDabs, DEFAULT_PAINT_SETTINGS, normalizePaintSettings, type PaintDab, type PaintAsset, type PaintSettings, type PaintStamp, type PaintStroke } from './model';
+import { buildPaintDabs, DEFAULT_PAINT_SETTINGS, normalizePaintSettings, type PaintDab, type PaintAsset, type PaintSettings, type PaintStamp, type PaintStroke } from './model.ts';
 import type { CanvasSize } from '../../lib/canvasSize';
 
 export type AutoGesture = 'mixed' | 'arcs' | 'flicks' | 'lines' | 'angles';
@@ -81,7 +81,11 @@ export class AutopaintSequence {
   private palette: PaintAsset[];
   private gestures = new Map<number, { stroke: PaintStroke; dabs: PaintDab[] }>();
   readonly stats = { gestureBuilds: 0 };
-  constructor(private config: AutopaintSettings, assets: PaintAsset[], private frame: CanvasSize) {
+  private config: AutopaintSettings;
+  private frame: CanvasSize;
+  constructor(config: AutopaintSettings, assets: PaintAsset[], frame: CanvasSize) {
+    this.config = config;
+    this.frame = frame;
     this.palette = seededPalette(config, assets);
   }
   *stamps(from: number, to: number): Generator<PaintStamp> {

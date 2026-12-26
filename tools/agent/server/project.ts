@@ -1,3 +1,4 @@
+import { validatePaint } from './paintSchema.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Layer, MasterFxConfig, SymmetryParams } from '../../../src/types.ts';
@@ -61,7 +62,7 @@ export const effects = z.strictObject({
 const schema = z.object({
   app: z.literal('slapchop'),
   version: z.literal(21),
-  appMode: z.literal('symmetry'),
+  appMode: z.enum(['symmetry', 'gif-paint']),
   canvasAspect: z.enum(aspects),
   canvasBg: color,
   masterFx: effects,
@@ -119,7 +120,10 @@ export function validate(json: string, blank: string, mediaPixels?: Map<string, 
   try {
     if (Buffer.byteLength(json) > 16 * 1024 ** 2) throw Error();
     const doc = JSON.parse(json);
-    const { layers, assets } = schema.parse(doc);
+    const { layers, assets, appMode } = schema.parse(doc);
+    const paint = appMode === 'gif-paint' ? validatePaint(doc.paint) : undefined;
+    if (paint && (layers.length || Object.values(assets).some(a => a.type !== 'image/gif'))) throw Error();
+    const media = new Set((paint ? paint.assets : layers).map(item => item.assetId));
     if (Object.keys(doc.assets).length !== Object.keys(assets).length) throw Error();
     for (const l of layers) {
       const a = assets[l.assetId];
@@ -128,6 +132,10 @@ export function validate(json: string, blank: string, mediaPixels?: Map<string, 
     }
     const rest = (value: typeof doc) => {
       const { canvasBg, canvasAspect, masterFx, savedAt, layers, assets, ...other } = value;
+      if (paint) {
+        delete other.paint;
+        delete other.appMode;
+      }
       z.uuid().parse(other.polygonLayers[0].id);
       other.polygonLayers = other.polygonLayers.map((polygon, index) => index ? polygon : { ...polygon, id: '' });
       return other;
@@ -135,11 +143,11 @@ export function validate(json: string, blank: string, mediaPixels?: Map<string, 
     if (!Array.isArray(doc.polygonLayers) || !isDeepStrictEqual(rest(doc), rest(JSON.parse(blank)))) throw Error();
     if (
       new Set(layers.map((l) => l.id)).size !== layers.length ||
-      new Set(layers.map((l) => l.assetId)).size !== Object.keys(assets).length ||
+      media.size !== Object.keys(assets).length ||
       layers.reduce((sum, l) => sum + copies(l), 0) > 256
     ) throw Error();
     let pixels = 0;
-    for (const key of new Set(layers.map((l) => l.assetId))) {
+    for (const key of media) {
       const { type, dataUrl } = assets[key];
       const prefix = 'data:' + type + ';base64,';
       const bytes = Buffer.from(dataUrl.slice(prefix.length), 'base64');
@@ -152,7 +160,7 @@ export function validate(json: string, blank: string, mediaPixels?: Map<string, 
     return doc;
   } catch {
     throw new Problem(
-      'Expected a v21 Symmetry study with default other modes, up to 16 layers, 256 copies, 16 MiB and 48 Mi decoded GIF/PNG pixels. See MCP.md.'
+      'Expected a v21 Symmetry or GIF Paint study with default other modes, 16 MiB and 48 Mi decoded pixels. Check references, path and replay limits. See MCP.md.'
     );
   }
 }

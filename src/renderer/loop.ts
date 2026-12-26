@@ -85,6 +85,12 @@ export function renderExportFrame(
   });
 }
 
+// Offline clients can finish a paint session without tearing down Chromium.
+export function releaseExportPaint(target: HTMLCanvasElement) {
+  releasePaintRenderer(target);
+  activeGpu?.releasePaint();
+}
+
 /**
  * A source of raw RGBA frames for encoders that take pixels directly.
  *

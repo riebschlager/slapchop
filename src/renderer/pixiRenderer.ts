@@ -593,7 +593,7 @@ export class PixiSceneRenderer {
     this.kaleidoExport = null;
   }
 
-  private releasePaint() {
+  releasePaint() {
     this.gpuPaintPreview?.destroy(); this.gpuPaintPreview = null;
     this.gpuPaintExport?.destroy(); this.gpuPaintExport = null;
     this.paintSprite.texture = Texture.EMPTY;

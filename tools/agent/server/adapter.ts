@@ -1,13 +1,13 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { MotionConfig } from '../../../src/types.ts';
-import { preflight } from '../catalog/preflight.ts';
+import { ref, EditError, resolver } from './batch.ts';
+export { EditError };
 import { aspects, id, Problem } from './files.ts';
 import {
   color, copies, effects, layer, paramDefaults, params, validate, type Study, type StudyLayer
 } from './project.ts';
 
-const ref = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,31}$/);
 const target = z.union([ref, z.uuid()]).describe('Layer UUID or a ref defined earlier in this batch');
 const patch = layer.partial().extend({ symmetryParams: params.partial().optional() });
 export const operations = z.array(z.discriminatedUnion('op', [
@@ -58,15 +58,6 @@ export const capabilities = {
   }
 };
 
-export class EditError extends Problem {
-  details: { index: number; field: string; reason: string; recovery: string };
-
-  constructor(index: number, field: string, reason: string, recovery = 'Correct this operation using describe_mode and retry the batch.') {
-    super('operations[' + index + '].' + field + ': ' + reason + ' ' + recovery);
-    this.details = { index, field, reason, recovery };
-  }
-}
-
 function update(l: StudyLayer, changes: z.output<typeof patch>) {
   const { symmetryParams, ...values } = changes;
   Object.assign(l, values);
@@ -87,27 +78,7 @@ export async function edit(
   const doc = validate(json, blank, pixels);
   const { layers, assets } = doc;
   const refs = new Map<string, string>();
-  let totalRead = 0;
-
-  async function resolve(hash: string, index: number) {
-    try {
-      const bytes = await read(hash);
-      totalRead += bytes.length;
-      if (totalRead > 48 * 1024 ** 2)
-        throw new EditError(index, 'assetId', '48 MiB batch read limit', 'Use duplicateLayer for repeated media.');
-      if (createHash('sha256').update(bytes).digest('hex') !== hash) throw Error();
-      const decoded = preflight(bytes);
-      const dataUrl = 'data:image/gif;base64,' + bytes.toString('base64');
-      const key = Object.keys(assets).find(k => assets[k].dataUrl === dataUrl) ?? randomUUID();
-      assets[key] ??= { name: hash.slice(0, 12) + '.gif', type: 'image/gif', dataUrl };
-      pixels.set(key, decoded);
-      return key;
-    } catch (e) {
-      if (e instanceof EditError) throw e;
-      throw new EditError(index, 'assetId', e instanceof Problem ? e.message : 'Unavailable, invalid or stale GIF',
-        'Reindex or select another current search_assets ID.');
-    }
-  }
+  const resolve = resolver(assets, pixels, read);
 
   for (const [i, op] of parsed.data.entries()) {
     if ('patch' in op && op.patch && !Object.keys(op.patch).length && (op.op === 'setLayer' || op.op === 'setEffects'))
