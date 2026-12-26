@@ -3,13 +3,15 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { LATEST_PROTOCOL_VERSION, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { search } from '../catalog/search.ts';
+import { paintCapabilities, paintOperations, editPaint } from './paint.ts';
+import { paintLimits } from './paintSchema.ts';
 import { Session } from './session.ts';
 import { files, aspects, filename, id, stem, Problem } from './files.ts';
 import { board, imageBudget } from './images.ts';
 import { edit, analyze, capabilities, operations, EditError } from './adapter.ts';
 import { exportAnimation, exportShape, type Progress } from './export.ts';
 
-const info = { name: 'slapchop', version: '0.3.0' };
+const info = { name: 'slapchop', version: '0.5.0' };
 const server = new McpServer(info);
 const session = new Session();
 const disk = await files().catch((e) => {
@@ -68,18 +70,18 @@ async function picture(
   labels: string[],
   size: number,
   options: { artifact?: boolean; inline?: boolean },
-  columns?: number
+  columns?: number,
+  signal?: AbortSignal
 ) {
   const { data, width, height } = await board(inputs, labels, size, columns);
-  const artifact = options.artifact || !options.inline ? await disk.write('preview', data) : undefined;
+  const artifact = options.artifact || !options.inline ? await disk.write('preview', data, undefined, signal) : undefined;
   const response = result({ ...meta, width, height, bytes: data.length, artifact });
   if (options.inline)
     response.content.push({ type: 'image', mimeType: 'image/png', data: data.toString('base64') });
   return response;
 }
 
-const mode = {
-  mode: 'symmetry',
+const common = {
   aspects,
   coordinates: 'center origin, right/down positive, short side 1080',
   operations: ['create_project', 'get_project', 'apply_edits', 'undo', 'redo', 'analyze_loop',
@@ -87,7 +89,13 @@ const mode = {
     'render_contact_sheet', 'export_animation', 'save_project', 'open_project', 'close_project'],
   previews: 'PNG frame or 1–9 samples in seconds',
   animationExport: ['gif', 'webm VP9'],
-  limits: { branches: 6, historySteps: 12, historyMiBPerBranch: 32, exportTimeoutSeconds: 120, imageBudget, projectMiB: 16, layers: 16, decodedMiPixels: 48, studioTimeoutSeconds: 45 }
+  limits: { branches: 6, historySteps: 12, historyMiBPerBranch: 32, exportTimeoutSeconds: 120, imageBudget, projectMiB: 16, decodedMiPixels: 48, studioTimeoutSeconds: 45 }
+};
+const modes = ['symmetry', 'gif-paint'] as const;
+const mode = { ...common, mode: 'symmetry', limits: { ...common.limits, layers: 16 } };
+const paintMode = {
+  ...common, mode: 'gif-paint', operations: [...common.operations, 'get_stroke'],
+  limits: { ...common.limits, ...paintLimits }
 };
 tool(
   'get_status',
@@ -102,16 +110,20 @@ tool(
       latestProtocol: LATEST_PROTOCOL_VERSION,
       browser: session.status(),
       catalog,
-      mode
+      modes, mode: session.status().appMode === 'gif-paint' ? paintMode : mode
     });
   }
 );
-tool('list_modes', 'List modes available over MCP.', {}, async () => result({ modes: [mode.mode] }));
+tool('list_modes', 'List modes available over MCP.', {}, async () => result({ modes }));
 tool(
   'describe_mode',
   'Show canvas units, document and preview limits.',
-  { mode: z.literal('symmetry'), topic: z.enum(['editing','layer','symmetry','motion','effects']).optional() },
-  async ({ topic }) => result(topic ? { [topic]: capabilities[topic] } : { ...mode, ...capabilities })
+  { mode: z.enum(modes), topic: z.enum(['editing','layer','symmetry','motion','effects','stroke','brush','autopaint']).optional() },
+  async ({ mode: key, topic }) => {
+    const details = key === 'gif-paint' ? { ...paintMode, ...paintCapabilities, effects: capabilities.effects } : { ...mode, ...capabilities };
+    if (topic && !(topic in details)) throw new Problem('Topic unavailable for this mode.');
+    return result(topic ? { [topic]: details[topic] } : details);
+  }
 );
 tool('get_catalog_stats', 'Count searchable, excluded and annotated assets.', {}, async () =>
   result(await disk.stats())
@@ -229,23 +241,26 @@ tool(
 const ref = { projectId: z.uuid(), expectedRevision: z.int().positive() };
 tool(
   'create_project',
-  'Start a blank Symmetry project. Close the active project first.',
+  'Start a blank Symmetry (default) or GIF Paint project. Close the active project first.',
   {
-    aspect: z.enum(aspects).default('9:16'), name: stem.optional()
+    mode: z.enum(modes).default('symmetry'), aspect: z.enum(aspects).default('9:16'), name: stem.optional()
   },
-  async (a) => result(await session.create(a.aspect, undefined, a.name)),
+  async (a) => result(await session.create(a.aspect, undefined, a.name, a.mode)),
   true
 );
 tool(
   'get_project',
-  'Inspect active revision and compact layer settings.',
+  'Inspect active revision and compact layer or Paint settings.',
   {},
   async () => result(session.get({})),
   true
 );
+tool('get_stroke', 'Read a Paint stroke and a page of its timed points.',
+  { ...ref, strokeId: z.uuid(), offset: z.int().nonnegative().default(0), limit: z.int().min(1).max(256).default(128) },
+  async ({ strokeId, offset, limit, ...r }) => result(session.stroke(r, strokeId, offset, limit)), true);
 tool(
   'open_project',
-  'Open a supported Symmetry study by basename from output or configured import directory.',
+  'Open a supported Symmetry or GIF Paint study by basename from output or configured import directory.',
   {
     filename,
     directory: z.enum(['output', 'import']).default('output')
@@ -292,37 +307,40 @@ async function render(
     projectId?: string;
     expectedRevision?: number;
     layerId?: string;
+    strokeId?: string;
+    autopaintOnly?: boolean;
     size?: number;
     inline?: boolean;
     artifact?: boolean;
   },
   times: number[],
-  sheet: boolean
+  sheet: boolean,
+  signal: AbortSignal
 ) {
-  const frames = await session.frames(args, times, args.layerId);
+  const frames = await session.frames(args, times, args);
   return picture(
     {
       projectId: args.projectId,
-      revision: args.expectedRevision, layerId: args.layerId,
+      revision: args.expectedRevision, layerId: args.layerId, strokeId: args.strokeId, autopaintOnly: args.autopaintOnly,
       seconds: times,
       backend: session.status().backend
     },
     frames,
     sheet ? times.map((t) => t.toFixed(3) + ' s') : [],
     args.size,
-    args
+    args, undefined, signal
   );
 }
 tool(
   'render_frame',
   'Render one PNG at explicit seconds. Size is longest edge in pixels.',
   {
-    ...ref, layerId: z.uuid().optional(),
+    ...ref, layerId: z.uuid().optional(), strokeId: z.uuid().optional(), autopaintOnly: z.boolean().optional(),
     seconds,
     size: z.int().min(128).max(960).default(540),
     ...visual
   },
-  async (a) => render(a, [a.seconds], false),
+  async (a, signal) => render(a, [a.seconds], false, signal),
   true
 );
 tool(
@@ -330,27 +348,30 @@ tool(
   'Render explicit seconds or uniform samples over duration (excludes endpoint). Optional layerId solos even a hidden layer. Size is tile long edge.',
   {
     ...ref,
-    layerId: z.uuid().optional(),
+    layerId: z.uuid().optional(), strokeId: z.uuid().optional(), autopaintOnly: z.boolean().optional(),
     seconds: z.array(seconds).min(1).max(9).optional(),
     duration: z.number().positive().max(86400).optional(),
     samples: z.int().min(1).max(9).default(9),
     size: z.int().min(160).max(384).default(256),
     ...visual
   },
-  async a => {
+  async (a, signal) => {
     if (!!a.seconds === !!a.duration) throw new Problem('Choose seconds or duration for uniform samples.');
-    return render(a, a.seconds ?? Array.from({ length: a.samples }, (_, i) => i * a.duration / a.samples), true);
+    if (session.status().appMode === 'gif-paint' && a.duration > paintLimits.seconds)
+      throw new Problem('Paint sheets cover up to 60 seconds.');
+    return render(a, a.seconds ?? Array.from({ length: a.samples }, (_, i) => i * a.duration / a.samples), true, signal);
   },
   true
 );
 
-tool('apply_edits', 'Apply an ordered Symmetry batch atomically. Use describe_mode for valid operations and patches. Later batches target returned UUIDs.',
+tool('apply_edits', 'Apply an ordered batch atomically using the active mode (Symmetry or GIF Paint). Use describe_mode for valid operations and patches. Later batches target returned UUIDs.',
   // Publish the exact schema, but let edit() parse operations so callers get
   // indexed recovery details even on out-of-range or unknown patch fields.
-  { ...ref, operations: z.unknown().meta(z.toJSONSchema(operations, { target: 'draft-7' })) }, async (a, signal) => {
+  { ...ref, operations: z.unknown().meta(z.toJSONSchema(z.union([operations, paintOperations]), { target: 'draft-7' })) }, async (a, signal) => {
     const json = session.json(a);
     let library: Library;
-    const next = await edit(json, session.template(), a.operations, async key => {
+    const adapter = session.status().appMode === 'gif-paint' ? editPaint : edit;
+    const next = await adapter(json, session.template(), a.operations, async key => {
       signal.throwIfAborted();
       library ??= await disk.library();
       return library.bytes(key);
@@ -363,8 +384,11 @@ for (const action of ['undo', 'redo'] as const)
 
 tool('analyze_loop', 'Check source and modulation periods against duration in seconds. Inspect the seam visually too.',
   { ...ref, duration: z.number().positive().max(86400) },
-  async a => result({ projectId: a.projectId, revision: a.expectedRevision,
-    ...analyze(session.json(a), a.duration, session.get(a).layers) }), true);
+  async a => {
+    const state = session.get(a);
+    return result({ projectId: a.projectId, revision: a.expectedRevision,
+      ...analyze(session.json(a), a.duration, state.paint?.assets ?? state.layers) });
+  }, true);
 
 tool('duplicate_project', 'Fork and activate an independent variation with empty history. Source stays open.',
   { ...ref, name: stem.default('Variation') }, async a => result(session.duplicate(a, a.name)), true);
@@ -375,17 +399,17 @@ tool('switch_project', 'Activate the target reference without discarding any cha
 tool('compare_variations', 'Columns are branches A–C in request order. Rows are matched times in seconds.',
   { projects: z.array(z.strictObject(ref)).min(2).max(3), seconds: z.array(seconds).min(1).max(3),
     size: z.int().min(160).max(384).default(256), ...visual },
-  async a => {
+  async (a, signal) => {
     const columns = [];
     const projects = [];
     for (const [i, project] of a.projects.entries()) {
-      const frames = await session.frames(project, a.seconds, undefined, true);
+      const frames = await session.frames(project, a.seconds, {}, true);
       columns.push(frames);
       projects.push({ label: 'ABC'[i], projectId: project.projectId, revision: project.expectedRevision,
         backend: session.status().backend, name: session.list().find(p => p.projectId === project.projectId).name });
     }
     return picture({ projects, seconds: a.seconds }, a.seconds.flatMap((_, i) => columns.map(c => c[i])),
-      a.seconds.flatMap(t => projects.map(p => p.label + ' ' + t.toFixed(3) + 's')), a.size, a, projects.length);
+      a.seconds.flatMap(t => projects.map(p => p.label + ' ' + t.toFixed(3) + 's')), a.size, a, projects.length, signal);
   }, true);
 tool('export_animation', 'Encode the referenced revision locally at i × duration / frames, excluding the endpoint.',
   { ...ref, ...exportShape }, async (a, signal, report) => {

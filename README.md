@@ -127,8 +127,9 @@ index pass or `npm run catalog:enrich` to tag pending assets. macOS uses
 Apple Vision locally by default. LM Studio can describe timed contact sheets
 via loopback. Indexing and search work offline.
 The [local MCP server](tools/agent/MCP.md) lets a client search the catalog,
-edit Symmetry layers and Master FX in undoable batches, compare variations
-at matched times, check loop periods and export GIF or WebM/VP9 animations.
+edit Symmetry layers or GIF Paint sources, strokes and seeded Autopaint
+in undoable batches, compare variations at matched times, check loop periods
+and export GIF or WebM/VP9 animations. Both modes support Master FX.
 Save self-contained v21 studies for continued editing in either studio.
 The optional server uses a disposable browser and separate read-only input
 and writable output directories.
@@ -136,10 +137,14 @@ After the smoke test, run `npm --prefix tools/agent run accept` to exercise
 the stdio client with generated fixtures. Requested images and annotations
 may enter a remote model's context. The agent tools stay outside the studio build.
 
-[Install the three Codex skills](tools/agent/SKILLS.md) to compose Symmetry
+For [GIF Paint](tools/agent/MCP.md#gif-paint), create with mode `gif-paint`.
+Each preview replays from zero to the requested time, up to 60 seconds. Run
+`npm --prefix tools/agent run paint-test` for the Paint integration suite.
+
+[Install the four Codex skills](tools/agent/SKILLS.md) to compose Symmetry or Paint
 studies from a brief, compare timed renders and revise a saved project.
 The guide includes the [independent creative trial](tools/agent/SKILLS.md#independent-creative-trial)
-and artist handoff.
+and [Paint trial](tools/agent/SKILLS.md#fresh-session-paint-trial) with artist handoff.
 
 ## Modes
 

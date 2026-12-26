@@ -324,10 +324,12 @@ export async function createProjectBlob(): Promise<Blob> {
   async function assetIdFor(src: string, name: string): Promise<string> {
     const existing = srcToAssetId.get(src);
     if (existing) return existing;
-    const blob = await (await fetch(src)).blob();
+    // Parallel source slots can share a URL. Reserve its ID before the first
+    // await so the enclosing Promise.all waits for just one embedded copy.
     const id = crypto.randomUUID();
-    assets[id] = { name, type: blob.type || 'application/octet-stream', dataUrl: await blobToDataUrl(blob) };
     srcToAssetId.set(src, id);
+    const blob = await (await fetch(src)).blob();
+    assets[id] = { name, type: blob.type || 'application/octet-stream', dataUrl: await blobToDataUrl(blob) };
     return id;
   }
 

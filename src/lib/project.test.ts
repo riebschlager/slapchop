@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as store from '../store';
 import { DEFAULT_FLYTHROUGH, DEFAULT_GIF_VORONOI, DEFAULT_LANDSCAPE, DEFAULT_MASTER_FX, DEFAULT_TUNNEL, DEFAULT_TUNNEL_SCALE_MOTION } from '../types';
 import { createProjectBlob, restoreProjectAppMode, restoreProjectDocument, restorePolygonTextureFolder, restorePolygonUnderpainting } from './project';
 
@@ -431,4 +432,27 @@ it('serializes a fresh document without opening a save dialog', async () => {
   const payload = JSON.parse(await blob.text());
   expect(payload).toMatchObject({ app: 'slapchop', version: 21, layers: [], assets: {} });
   expect(restoreProjectDocument(payload).canvasAspect).toBe(payload.canvasAspect);
+});
+
+it('embeds a shared GIF once when Paint slots serialize concurrently', async () => {
+  const src = 'data:image/gif;base64,R0lGODlh';
+  const assets = ['first', 'second'].map(id => ({
+    id, name: id + '.gif', src, gifData: { width: 1, height: 1, totalDurationMs: 1, frames: [] }
+  }));
+  const doc = store.getDocumentSnapshot();
+  const snapshot = vi.spyOn(store, 'getDocumentSnapshot').mockReturnValue({ ...doc, paint: { assets, strokes: [] } });
+  vi.stubGlobal('FileReader', class {
+    result = src;
+    onload: () => void;
+    readAsDataURL() { this.onload(); }
+  });
+  try {
+    const payload = JSON.parse(await (await createProjectBlob()).text());
+    const keys = Object.keys(payload.assets);
+    expect(keys).toHaveLength(1);
+    expect(payload.paint.assets).toEqual(assets.map(({ id, name }) => ({ id, name, assetId: keys[0] })));
+  } finally {
+    snapshot.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

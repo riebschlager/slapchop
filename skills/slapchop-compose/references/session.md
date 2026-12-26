@@ -9,9 +9,9 @@ ask for the saved copy or its basename. Never silently substitute a previous
 winner. Leave unrelated sessions intact and use a fresh session if needed.
 
 Read `get_project` (no arguments). Establish aspect, stack, visibility, FX,
-timings and the layer the request refers to. Use embedded media directly.
+timings and the requested layer, stroke or generated marks. Use embedded media directly.
 Render a baseline sheet at the requested duration. If unknown, choose and
-disclose a review interval from the layer periods. Export length and prior
+disclose a review interval from the layer periods or brush passes. Export length and prior
 intent cannot be inferred reliably from the project. Describe what is present
 without guessing a diff. Fork before changing it. For “keep my smaller eye,
 quiet the stars,” preserve the eye transform, test star opacity and compare
@@ -23,7 +23,7 @@ the blink to the saved baseline. Return a new file.
   reference-taking calls. Refresh after edits, undo or redo. Never increment by
   hand. After an interruption or stale reference, check `get_status`,
   `list_projects` and active state before retrying.
-- Create a named blank with `create_project` at the target aspect. To keep
+- Create a named blank with `create_project` with the requested mode and aspect. To keep
   independent studies open together, retain this blank and use
   `duplicate_project` with a study name. This activates the copy. Use
   `switch_project` with the blank's reference before each new fork.
@@ -32,7 +32,8 @@ the blink to the saved baseline. Return a new file.
 - Use ordered `apply_edits` operations. For example, use `addLayer` with
   `ref`, full catalog `assetId` and a `patch`, then target that ref in
   `setLayer` in the same batch. Use returned layer UUIDs thereafter. One
-  committed batch is one undo step. Fix indexed errors before resubmission.
+  Paint batch can add a source and several strokes using its ref. Read
+  **slapchop-paint** for source and path IDs. Each batch is one undo step. Fix indexed errors before resubmission.
 - Save valuable drafts while active. Branches and history vanish on server
   exit. Close only your own saved branches when necessary. Never reset or
   discard someone else's work. Closing removes that comparison column.

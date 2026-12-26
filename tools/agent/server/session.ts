@@ -1,10 +1,12 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Browser, Page } from 'playwright';
 import { bundle, launchStudio, loadStudio } from '../browser.ts';
 import { Problem } from './files.ts';
-import { validate } from './project.ts';
+import { paintLimits } from './paintSchema.ts';
+import { validate, type Study as Document } from './project.ts';
 
 type Study = Window['slapchopStudy'];
+type Solo = { layerId?: string; strokeId?: string; autopaintOnly?: boolean };
 type Summary = Awaited<ReturnType<Study['open']>>;
 type Ref = { projectId?: string; expectedRevision?: number };
 
@@ -47,7 +49,7 @@ export class Session {
       lastLoss: this.loss,
       projectId: p?.projectId,
       revision: p?.revision,
-      saved: p?.saved
+      appMode: p?.state.appMode, saved: p?.saved
     };
   }
 
@@ -160,7 +162,7 @@ export class Session {
   list() {
     return [...this.projects.values()].map(p => ({
       projectId: p.projectId, name: p.name, revision: p.revision, saved: p.saved,
-      active: p === this.project, undo: p.past.length, redo: p.future.length
+      appMode: p.state.appMode, active: p === this.project, undo: p.past.length, redo: p.future.length
     }));
   }
 
@@ -171,11 +173,11 @@ export class Session {
     return name;
   }
 
-  async create(aspect: Parameters<Study['blank']>[0], json?: string, requested = 'Study') {
+  async create(aspect: Parameters<Study['blank']>[0], json?: string, requested = 'Study', appMode: Document['appMode'] = 'symmetry') {
     if (this.project) throw new Problem('Save and close the active project first or duplicate_project');
     const name = this.name(requested);
     await this.start();
-    const data = json ?? JSON.stringify({ ...JSON.parse(this.blank), canvasAspect: aspect });
+    const data = json ?? JSON.stringify({ ...JSON.parse(this.blank), appMode, canvasAspect: aspect });
     validate(data, this.blank);
     const state = await this.mount(data);
     this.check();
@@ -196,12 +198,34 @@ export class Session {
 
   get(ref: Ref) {
     const { state, json, past, future, ...meta } = this.resolve(ref);
+    const doc: Document = state.paint && JSON.parse(json);
+    const hashes = new Map<string, string>();
+    if (doc) {
+      for (const [key, asset] of Object.entries(doc.assets)) {
+        hashes.set(key, createHash('sha256').update(asset.dataUrl.split(',')[1], 'base64').digest('hex'));
+      }
+    }
     return {
       ...meta, undo: past.length, redo: future.length, ...state,
+      ...(state.paint && { paint: {
+        ...state.paint,
+        assets: state.paint.assets.map((source, i) => ({
+          ...source, sha256: hashes.get(doc.paint.assets[i].assetId)
+        })),
+        strokes: state.paint.strokes.map(({ points, ...stroke }) => ({
+          ...stroke, pointCount: points.length, start: points[0], end: points.at(-1)
+        }))
+      } }),
       layers: state.layers.map(({ delays, ...l }) => ({
         ...l, frames: delays.length, durationMs: delays.reduce((a, b) => a + b, 0)
       }))
     };
+  }
+
+  stroke(ref: Ref, strokeId: string, offset: number, limit: number) {
+    const stroke = this.resolve(ref).state.paint?.strokes.find(s => s.id === strokeId);
+    if (!stroke || offset >= stroke.points.length) throw new Problem('Unknown stroke or offset. Check get_project.');
+    return { ...ref, ...stroke, offset, total: stroke.points.length, points: stroke.points.slice(offset, offset + limit) };
   }
 
   duplicate(ref: Ref, requested: string) {
@@ -282,9 +306,22 @@ export class Session {
     return { closed: p.projectId };
   }
 
-  async frames(ref: Ref, seconds: number[], layerId?: string, inactive = false) {
+  async frames(ref: Ref, seconds: number[], solo: Solo = {}, inactive = false) {
+    const { layerId, strokeId, autopaintOnly } = solo;
     const p = this.resolve(ref, !inactive);
     let json = p.json;
+    if (p.state.paint && seconds.some(t => t > paintLimits.seconds))
+      throw new Problem('Paint seeks are limited to 60 seconds.');
+    if ([layerId, strokeId, autopaintOnly].filter(Boolean).length > 1) throw new Problem('Choose one solo.');
+    if (strokeId || autopaintOnly) {
+      if (!p.state.paint) throw new Problem('Paint solo requires GIF Paint.');
+      const doc: Document = JSON.parse(json);
+      const stroke = doc.paint.strokes.find(s => s.id === strokeId);
+      if (strokeId && !stroke) throw new Problem('Unknown stroke. Call get_project.');
+      doc.paint.strokes = stroke ? [{ ...stroke, hidden: false }] : [];
+      if (stroke && doc.paint.autopaint) doc.paint.autopaint.enabled = false;
+      json = JSON.stringify(doc);
+    }
     if (layerId) {
       const doc = JSON.parse(json);
       const index = p.state.layers.findIndex(l => l.id === layerId);

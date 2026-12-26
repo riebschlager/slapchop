@@ -1,7 +1,8 @@
+import { paintPeriods } from './paint.ts';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { MotionConfig } from '../../../src/types.ts';
-import { ref, EditError, resolver } from './batch.ts';
+import { ref, EditError, resolver, pruneMedia } from './batch.ts';
 export { EditError };
 import { aspects, id, Problem } from './files.ts';
 import {
@@ -76,6 +77,7 @@ export async function edit(
   }
   const pixels = new Map<string, number>();
   const doc = validate(json, blank, pixels);
+  if (doc.appMode !== 'symmetry') throw new Problem('Expected Symmetry');
   const { layers, assets } = doc;
   const refs = new Map<string, string>();
   const resolve = resolver(assets, pixels, read);
@@ -129,12 +131,7 @@ export async function edit(
     if (layers.reduce((sum, item) => sum + copies(item), 0) > 256)
       throw new EditError(i, 'patch.symmetry', '256 copy limit', 'Reduce symmetry counts or remove layers.');
     if (['addLayer', 'replaceAsset', 'removeLayer'].includes(op.op)) {
-      for (const key of Object.keys(assets)) {
-        if (!layers.some(item => item.assetId === key)) delete assets[key];
-      }
-      if (Object.values(assets).reduce((sum, asset) => sum + asset.dataUrl.length, 0) > 16 * 1024 ** 2 ||
-          Object.keys(assets).reduce((sum, key) => sum + (pixels.get(key) ?? 0), 0) > 48 * 1024 ** 2)
-        throw new EditError(i, 'assetId', 'Media budget exceeded', 'Use smaller GIFs.');
+      pruneMedia(assets, pixels, layers, i);
     }
   }
   const result = JSON.stringify(doc);
@@ -175,6 +172,7 @@ export function analyze(json: string, duration: number, timing: { frames: number
     for (const key of ['motionX', 'motionY', 'motionRotation', 'motionScale'] as const)
       modulation(l.id, key, l[key]);
   });
+  if (doc.appMode === 'gif-paint') warnings.push(...paintPeriods(doc.paint, timing, add));
   const fx = doc.masterFx;
   if (fx.enabled) {
     if (fx.rgbSplitEnabled) modulation('master', 'motionRgbSplitOffset', fx.motionRgbSplitOffset);

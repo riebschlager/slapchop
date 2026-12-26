@@ -13,6 +13,7 @@
     "mcp": "node --experimental-strip-types server/index.ts",
     "accept": "node --experimental-strip-types server/accept.ts",
     "adapter-test": "node --experimental-strip-types server/adapter.checks.ts",
+    "paint-test": "node --experimental-strip-types server/paint.checks.ts",
     "export-test": "node --experimental-strip-types server/export.checks.ts",
     "session-test": "node --experimental-strip-types server/session.checks.ts",
     "explore": "node --experimental-strip-types server/explore.ts"

@@ -1,6 +1,7 @@
 # Agent composition in Slapchop
 
-**Status** — Phases 0–4 complete. The creative trial, artist handoff and fresh-session revision passed.
+**Status** — Phases 0–5 complete. The independent Paint trial passed.
+The handoff used studio automation and fresh MCP processes. Phase 6 remains deferred.
 The [browser study](../../tools/agent/README.md) documents the running code,
 setup, results and limitations. The [GIF catalog](../../tools/agent/CATALOG.md) runs independently. The [MCP guide](../../tools/agent/MCP.md) covers setup, validation and limitations. See the [Codex skills guide](../../tools/agent/SKILLS.md) for installation and the trial.
 
@@ -254,10 +255,106 @@ Use coverage, brightness, motion and wrap metrics as diagnostic clues. Keep crea
 
 **Exit test** — In a fresh conversation with only the installed skills and server, deliver three labeled studies, a refined preview, an editable winner, a short video and a concise visual rationale. Have the artist open the project, change a layer and request a follow-up revision. Confirm the agent can resume from the saved file without prior chat state.
 
-## Phases 5 and 6 — Expand after the creative trial
+## Phase 5 — GIF Paint over MCP
 
-1. Add a second mode with a different model. GIF Paint is a useful candidate because seeded Autopaint tests replay from time zero. Choose based on the first trial. Require each adapter to demonstrate deterministic seeking or replay, project round-trip, visual review, cancellation and export. Document fallback differences for [GPU-first GIF Glitch](../architecture/glitch-gpu-first.md).
-2. Add optional creative memory. Index approved projects with preview, source hashes, techniques, artist feedback and explicit preferences. Keep it separate from source analysis. Allow correction, removal and a fresh start. Measure whether retrieval supports both reinterpretation and deliberate novelty.
+### Assessment and decisions
+
+The Phase 4 Symmetry trial passed. Commit e3a7f50 prepared browser state,
+offline cleanup, shared catalog resolution and partial v21 validation. The
+agent typecheck failed on Paint version inference. Discovery, blank creation,
+editing and loop analysis still assumed layers. The manual replay estimate
+omitted Autopaint and the preview clock allowed a full day.
+
+Keep v21 and Paint payloads 1/2. Select a mode at creation or derive it on
+open. Share branch history, verified media, frame review, FX and encoding.
+Dispatch edits by active mode. Paint owns ordered source slots, timed paths,
+brushes and seeded gestures. Preserve retired sources for saved strokes.
+Keep generated marks out of history. Bound replay from zero and distinguish
+gesture cadence from recurrence of a painted surface.
+
+### Acceptance criteria
+
+- Discover both modes, defaults, budgets and strict operations. Preserve
+  existing Symmetry calls, studio behavior and compatible saved files.
+- Author distinct manual, replay and seeded studies from verified GIFs.
+  Inspect paths, revise one mark and palette membership, undo and redo.
+  Reject malformed or excessive work without changing the active revision.
+- Through real stdio and Chromium, compare forks at matched times, repeat
+  nonmonotonic seeks, cancel active work and recover the reviewed revision.
+- Save and reopen editable embedded media without the catalog. Check
+  decoded animation frames against reviewed times and inspect WebGL and
+  Canvas 2D sheets. Document limitations and the artist handoff.
+- Ship installable skills and a separate fresh-session creative trial.
+
+### Implementation record
+
+- MCP 0.5.0 exposes 25 tools. Existing create calls default to Symmetry.
+  [Paint authoring](../../tools/agent/server/paint.ts) uses studio defaults,
+  palette UUIDs, independent path and brush patches, nested Autopaint edits
+  and mode-specific timing warnings. get_project includes embedded hashes,
+  timing, path endpoints and counts. get_stroke pages the original points.
+  Review tools can isolate a stroke or Autopaint without editing the draft.
+- [Validation](../../tools/agent/server/paintSchema.ts) bounds collections,
+  path geometry, timing, references and estimated manual and generated work
+  over 60 seconds. See [the contract](../../tools/agent/MCP.md#gif-paint).
+  The adapter validates a copy and mounts it before committing one revision.
+  A shared source URL previously produced duplicate embeds during parallel
+  saves. A failing serializer regression test reproduced it. Reserving the
+  UUID before the read keeps three source slots backed by two GIFs.
+- The [Paint suite](../../tools/agent/server/paint.checks.ts) ran through the
+  SDK stdio transport with generated GIFs, headless Chromium and the trusted
+  fixture single-process workaround. Both WebGL and forced Canvas 2D passed
+  rollback, stale references, undo/redo, solo, comparison, nonmonotonic seeks,
+  cancellation without output, recovery and fresh-server reopen without a
+  catalog. Same-backend PNGs matched exactly after reopening. The production
+  browser UI hid a stroke and saved a separate project on both paths. A new
+  server changed Autopaint and saved again with that stroke still hidden.
+- Visual inspection at 0, 0.4 and 1.8 s showed a fixed bristled zigzag,
+  a fading striped return and a seeded field of dots. The dots crossed the
+  eye at 1 s and remained there at 1.8 s. On the fork, a 0.8 s lifetime
+  cleared the eye by 1.8 s while a stripe moved above it. The earlier
+  crossing remains. Both renderers showed the same placement and timing.
+  Study and revision sheets matched in RGB. The matched comparison differed
+  by one channel level in one pixel. This fixture does not establish universal
+  renderer parity or a seamless repeat.
+- Two-second square GIF and WebM exports ran at 540 px and 10 fps. Decoded
+  frames at 0, 0.2, 0.4, 1, 1.8 and 1.9 s matched the reviewed revision
+  within lossy tolerances on each backend. GIF mean absolute RGB error was
+  below 6/255 and VP9 mean absolute RGBA error below 1.12/255 per sample.
+- Root typecheck, lint, 926 tests and build passed with the existing Vite
+  chunk-size warning. Agent check, catalog, adapter, session, export and
+  both Symmetry acceptance runs passed. All four skills passed the bundled
+  validator. No new dependencies, project version, native changes or memory
+  index. WebGPU and Tauri were not exercised.
+
+### Independent Paint trial and handoff
+
+The [laundromat trial](../../tools/agent/SKILLS.md#fresh-session-paint-trial)
+started with MCP 0.5.0, zero browser starts, no projects and 293 searchable
+GIFs. Three saved square studies were compared at 0.60, 2.42 and 4.30 s.
+Coin Return made a produce spiral into a drum. Lint Weather used seeded
+flicks around a distant doorway. Night Shift won because two dark washers
+made the lone moving reflection feel like an effort to keep the room awake.
+
+At 0.042 s two bright tips split the reflection. Retiming four replay
+strokes on a fork kept one tip across the cut. Matched comparisons at
+5.958, 0.042 and 1.85 s supported keeping the fork. The water and fire
+textures still reset. Revision 9 produced the project, timed PNG and
+720 × 720 VP9 export. Decoding confirmed 144 frames at 24 fps over six
+seconds. The nine-sample WebGL sheet matched byte for byte after reopening.
+Review covered sampled encoded frames and the cut, without continuous playback.
+
+For a separate handoff check, Playwright hid the floor reflection (ink23)
+in the production studio and saved PaintEdit. A fresh MCP process without
+a catalog changed only Autopaint. All 23 stroke summaries and both sources
+were preserved. Another fresh process reopened the revision with identical
+Paint state and a byte-identical six-sample sheet. This exercised the file
+handoff through automation. A human edit followed by a second independent
+Codex conversation remains untested.
+
+## Phase 6 — Deferred
+
+Add optional creative memory. Index approved projects with preview, source hashes, techniques, artist feedback and explicit preferences. Keep it separate from source analysis. Allow correction, removal and a fresh start. Measure whether retrieval supports both reinterpretation and deliberate novelty.
 
 ## Delivery checklist
 

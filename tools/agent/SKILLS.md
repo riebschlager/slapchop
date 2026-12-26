@@ -2,7 +2,7 @@
 
 Use a trusted checkout with the [local MCP server](MCP.md#register-with-codex)
 registered and a [searchable catalog](CATALOG.md). Check `get_status` for
-searchable assets and `describe_mode` for Symmetry. The demo library works
+searchable assets and `describe_mode` for the chosen mode. The demo library works
 for technical checks. Use the artist's configured library for the creative
 trial. Images and annotations returned to Codex can enter model context.
 
@@ -15,7 +15,7 @@ Inspect any skipped target before relying on it.
 ```sh
 dest="${CODEX_HOME:-$HOME/.codex}/skills"
 mkdir -p "$dest"
-for name in slapchop-compose slapchop-symmetry slapchop-visual-review; do
+for name in slapchop-compose slapchop-symmetry slapchop-paint slapchop-visual-review; do
   if [ -e "$dest/$name" ] || [ -L "$dest/$name" ]; then
     echo "Already present: $dest/$name"
   else
@@ -30,6 +30,8 @@ Restart Codex and check the skill picker in a new conversation.
   studies, session management, file delivery and artist revisions.
 - [Symmetry](../../skills/slapchop-symmetry/SKILL.md) guides spatial and
   motion decisions using live capabilities.
+- [Paint](../../skills/slapchop-paint/SKILL.md) guides source sampling, gesture,
+  mark density, replay and seeded Autopaint.
 - [Visual review](../../skills/slapchop-visual-review/SKILL.md) guides
   comparisons, critique, revision and seam inspection.
 
@@ -43,7 +45,7 @@ use Python with PyYAML available (or replace `python3` with
 
 ```sh
 dest="${CODEX_HOME:-$HOME/.codex}/skills"
-for name in slapchop-compose slapchop-symmetry slapchop-visual-review; do
+for name in slapchop-compose slapchop-symmetry slapchop-paint slapchop-visual-review; do
   python3 "$dest/.system/skill-creator/scripts/quick_validate.py" "$dest/$name"
 done
 ```
@@ -55,7 +57,7 @@ Codex. Server registration, catalogs and artwork are independent.
 
 ```sh
 dest="${CODEX_HOME:-$HOME/.codex}/skills"
-for name in slapchop-compose slapchop-symmetry slapchop-visual-review; do
+for name in slapchop-compose slapchop-symmetry slapchop-paint slapchop-visual-review; do
   if [ "$(readlink "$dest/$name")" = "$PWD/skills/$name" ]; then
     unlink "$dest/$name"
   fi
@@ -94,3 +96,27 @@ Show three labeled studies at matched times and scale. Preserve the drafts, make
    and reopen the returned file. Record the result and evidence in the
    [Phase 4 record](../../docs/features/agent-composition-plan.md#phase-4--teach-agents-to-make-and-critique-studies).
    Close the phase only when both independent sessions and the artist edit pass.
+
+## Fresh-session Paint trial
+
+After installing all four links, restart Codex with a new server process.
+Confirm version 0.5.0, zero browser starts, an empty project list and a
+searchable catalog. A cached tool list without get_stroke needs a restart.
+Use a new chat with only this prompt.
+
+```text
+Use $slapchop-compose, $slapchop-paint and $slapchop-visual-review with Slapchop MCP and its configured catalog. Work independently in GIF Paint without reading prior chats, project files or repository notes.
+
+Make a six-second square moving painting called “The last light in the laundromat.” I want to feel something trying to keep an empty place awake. Leave room for silence. Surprise me with what the GIFs become.
+
+Make three genuinely different studies. Explore hand-authored marks, replay and seeded Autopaint across them. Save the drafts. Show a labeled comparison at matched times and scale. Pick the strongest, identify one visible problem at a specific time, fork it and show a matched before and after. Keep the stronger version.
+
+Deliver a timed PNG preview, an editable self-contained .slapchop and a six-second square WebM at 24 fps from the same revision. Reopen the saved winner and check matching frames. Give exact filenames, explain the visual choice and tell me how the cut feels and what you could verify.
+```
+
+Check whether the silhouettes and rhythm differ, the revision addresses a
+visible weakness and the delivered surface matches the reviewed one. For
+handoff, change a stroke in the studio and save as PaintEdit.slapchop in
+SLAP_IMPORT. In a second fresh session ask the agent to keep the saved
+strokes and revise only Autopaint. Check the preserved stroke and matched
+frames. Record the evaluation separately from automated fixture results.

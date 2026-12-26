@@ -26,8 +26,8 @@ no evidence of what reads.
    a comparison the artist can revisit.
 2. Name the first read, a change over time and a tradeoff against the
    brief. Locate a weakness by time, region and consequence. Check a
-   detail with `render_frame` or solo a layer with `layerId` in either
-   render tool. A solo retains background and FX. Coverage, luminance,
+   detail with `render_frame` or solo with `layerId` in Symmetry, `strokeId` or
+   `autopaintOnly:true` in Paint. A solo retains background and FX. Coverage, luminance,
    motion and wrap can suggest where to look. A flash can score as
    movement and an opaque rectangle can contain a tiny subject.
 3. For requested revisions, activate the strongest draft, preserve it
@@ -42,6 +42,22 @@ In Phase 3, radial repetition clipped the hands at the border. Mirroring
 kept the gesture intact. Elsewhere the sales pitch shrank just as its last
 line appeared. Reversing the scale pulse gave that line prominence. Compare
 the lead-in too. A larger ending can steal space from the setup.
+
+## Read a painting through time
+
+Compare the opening impression, mid-pass, brush lift, return and late
+surface. Inspect both sides of a slot boundary. A repeated time after
+seeking backwards should restore the same image on the same backend.
+Watch for holes filling in, a fading tail that cuts a gesture short or
+an animated source reduced to a single repeated pose. Check a stroke solo
+and the generated marks alone before blaming the source.
+
+In the Paint fixture a dotted arc crossed the eye at 1.8 seconds. A finite
+lifetime cleared the old marks, opening room for a returning stripe.
+Check whether losing that buildup costs the piece its tension. Compare
+a fork at the failure time with seed, palette order and aspect held still.
+A matching pass or slot duration cannot certify surface recurrence. Treat a
+visible reset as a cut and judge whether its rhythm serves the brief.
 
 ## Separate period math from the cut
 

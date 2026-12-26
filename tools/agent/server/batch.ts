@@ -36,5 +36,15 @@ export function resolver(assets: Study['assets'], pixels: Map<string, number>, r
         'Reindex or select another current search_assets ID.');
     }
   }
+}
 
+// Source slots and layers both reference embedded media by document UUID.
+export function pruneMedia(
+  assets: Study['assets'], pixels: Map<string, number>, uses: { assetId: string }[], index: number
+) {
+  const live = new Set(uses.map(item => item.assetId));
+  for (const key of Object.keys(assets)) if (!live.has(key)) delete assets[key];
+  if (Object.values(assets).reduce((sum, asset) => sum + asset.dataUrl.length, 0) > 16 * 1024 ** 2 ||
+      Object.keys(assets).reduce((sum, key) => sum + pixels.get(key), 0) > 48 * 1024 ** 2)
+    throw new EditError(index, 'assetId', 'Media budget exceeded', 'Use smaller GIFs.');
 }

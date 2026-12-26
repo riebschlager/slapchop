@@ -72,6 +72,7 @@ const schema = z.object({
 });
 export type StudyLayer = Omit<Layer, 'src' | 'gifData'> & { assetId: string };
 export type Study = Omit<z.output<typeof schema>, 'layers' | 'masterFx'> & {
+  paint: ReturnType<typeof validatePaint>;
   layers: StudyLayer[];
   masterFx: MasterFxConfig;
 };
@@ -158,7 +159,8 @@ export function validate(json: string, blank: string, mediaPixels?: Map<string, 
       if (pixels > 48 * 1024 ** 2) throw Error();
     }
     return doc;
-  } catch {
+  } catch (error) {
+    if (error instanceof Problem) throw error;
     throw new Problem(
       'Expected a v21 Symmetry or GIF Paint study with default other modes, 16 MiB and 48 Mi decoded pixels. Check references, path and replay limits. See MCP.md.'
     );

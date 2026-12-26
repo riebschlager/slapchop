@@ -1,11 +1,12 @@
 # Slapchop agent tools
 
-For Phase 4 see [Codex skills and the creative trial](SKILLS.md).
+See [Codex skills and creative trials](SKILLS.md) and the
+[GIF Paint adapter and integration tests](MCP.md#gif-paint).
 Use the setup below for Phases 0–3. See [Phase 1 · GIF catalog](CATALOG.md)
 for indexing, visual search, manual annotation and optional LM Studio setup.
 Run `npm --prefix tools/agent test` for catalog tests with Chromium.
 
-See [Symmetry over MCP](MCP.md) for setup, Codex registration, privacy,
+See [Symmetry and GIF Paint over MCP](MCP.md) for setup, Codex registration, privacy,
 transaction examples, timed comparisons and animation exports. After smoke,
 run `npm --prefix tools/agent run adapter-test`, `session-test`, `export-test`
 and `accept` with the same npm prefix. Run acceptance again with `-- --2d`.

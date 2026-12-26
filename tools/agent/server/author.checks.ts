@@ -198,13 +198,13 @@ export async function author(
   console.log('Authoring checks (structured payloads and raw PNGs, excluding cancellation)', profile);
 }
 
-async function verifyExport({ client, call }: Connection, output: string, project: ReturnType<typeof ref>) {
-  const options = { ...project, format: 'gif', size: 'compact', duration: 0.5, fps: 10, stem: 'Pulse' };
+export async function verifyExport({ client, call }: Connection, output: string, project: ReturnType<typeof ref>, frames = 5) {
+  const options = { ...project, format: 'gif', size: 'compact', duration: frames / 10, fps: 10, stem: 'Pulse' };
   await call('export_animation', { ...options, stem: '../Pulse' }, true);
   await call('export_animation', { ...options, expectedRevision: 1 }, true);
   await call('export_animation', { ...options, duration: 10, size: 'full', fps: 50 }, true);
   const movie = (await call('export_animation', { ...options, format: 'webm' })).data;
-  assert.equal(movie.frames, 5);
+  assert.equal(movie.frames, frames);
   assert.equal(movie.revision, project.expectedRevision);
   assert.equal((await readFile(output + '/' + movie.filename)).length, movie.bytes);
   const result = (await call('export_animation', options)).data;
@@ -213,11 +213,13 @@ async function verifyExport({ client, call }: Connection, output: string, projec
   const file = await readFile(output + '/' + result.filename);
   assert.equal(file.length, result.bytes);
   const gif = await sharp(file, { animated: true }).metadata();
-  assert.equal(gif.pages, 5);
+  assert.equal(gif.pages, frames);
   assert.equal(gif.pageHeight, 540);
-  assert.deepEqual(gif.delay, [100, 100, 100, 100, 100]);
-  for (const i of [0, 2, 4]) {
+  assert.deepEqual(gif.delay, Array(frames).fill(100));
+  const references: { time: number; png: string }[] = [];
+  for (const i of new Set([0, 2, 4, Math.floor(frames / 2), frames - 2, frames - 1])) {
     const rendered = await call('render_frame', { ...project, size: 540, seconds: i / 10 });
+    references.push({ time: i / 10, png: rendered.png.toString('base64') });
     const expected = await sharp(rendered.png).removeAlpha().raw().toBuffer();
     const decoded = await sharp(file, { page: i }).removeAlpha().raw().toBuffer();
     assert.equal(decoded.length, expected.length);
@@ -241,4 +243,5 @@ async function verifyExport({ client, call }: Connection, output: string, projec
   assert.deepEqual(ref((await call('get_project')).data), project);
   assert.deepEqual(await readdir(output), files);
   assert((await call('render_frame', { ...project, seconds: 0 })).png);
+  return { movie: z.string().parse(movie.filename), references };
 }

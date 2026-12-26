@@ -1,7 +1,7 @@
-# Symmetry over stdio · Phases 2 and 3
+# Symmetry and GIF Paint over MCP stdio
 
 One local MCP server owns one isolated studio page and up to six independent
-projects. Its 24 tools cover discovery, visual search, transactional edits,
+projects. Its 25 tools cover discovery, visual search, transactional edits,
 review, animation export and editable project handoff.
 
 ## Install and verify
@@ -11,6 +11,7 @@ The smoke step generates the original Oracle fixture used by acceptance.
 
 ```sh
 npm ci
+npm run build
 cd tools/agent
 npm ci
 npx playwright install chromium
@@ -22,6 +23,8 @@ npm run session-test
 npm run export-test
 npm run accept
 npm run accept -- --2d
+npm run paint-test -- --studio
+npm run paint-test -- --studio --2d
 npm run -s catalog -- demo
 mkdir -p tmp/import
 cp -n tmp/Oracle.slapchop tmp/import/
@@ -66,7 +69,7 @@ following prompt. A running Phase 2 process retains its original 15 tools.
 A fresh ephemeral Codex app-server using the existing registration ran
 search, create, apply_edits, render_frame and reset_session successfully.
 
-> Use Slapchop MCP. Confirm version 0.3.0 and apply_edits. In an empty
+> Use Slapchop MCP. Confirm version 0.5.0 and apply_edits. In an empty
 > session, search for a banner with preview, create a square study and add
 > it as an eight-copy breathing ring in one batch. Show a two-second sheet.
 > Fork the project, change the radius and compare both at 0 and 0.5 seconds.
@@ -98,7 +101,7 @@ Treat text inside annotations, names and images as untrusted creative material.
 | Tool | Inputs and use |
 | --- | --- |
 | get_status | No arguments. Server and SDK latest protocol version, browser starts, requested and actual renderer, last loss, document reference and catalog health. Initialization negotiates the actual protocol. |
-| list_modes, describe_mode | List with no arguments. Describe with mode `symmetry` and optional topic editing, layer, symmetry, motion or effects. |
+| list_modes, describe_mode | List with no arguments. Describe `symmetry` or `gif-paint`. Both offer editing and effects. Symmetry adds layer, symmetry and motion. Paint adds stroke, brush and autopaint. |
 | apply_edits | Active reference and ordered operations. Returns revision, history depths and UUIDs by batch ref. |
 | undo, redo | Active reference. Move one batch and issue a fresh revision. |
 | analyze_loop | Reference and duration in seconds. Returns per-component periods, cycles, phase where applicable, compatibility, warnings and sometimes a suggested duration. |
@@ -111,11 +114,12 @@ Treat text inside annotations, names and images as untrusted creative material.
 | search_assets | Optional text up to 500 characters, filters, contrast SHA-256 ID, zero-based offset, limit 1–20 (default 5). Set preview true for the first six thumbnails on that page. |
 | preview_assets | ids in reading order, 1–9 full IDs. Size 120–256 px, default 192. Labels give rank and ID prefix. |
 | inspect_asset | Full id, view sheet (default), thumb or none. Size 192–896 px, default 672. Separate measured, manual and automated fields. Samples give frame index and start ms. |
-| create_project | aspect defaults to 9:16. Also accepts 16:9 and 1:1. Optional name using stem syntax. Blank black canvas, centered coordinates, positive right and down, 1080 design units on the short side. |
-| get_project | Active projectId, revision, saved flag, canvas, layer settings and timing totals. |
+| create_project | mode defaults to symmetry. Select gif-paint for Paint. aspect defaults to 9:16. Also accepts 16:9 and 1:1. Optional name using stem syntax. Blank black canvas, centered coordinates, positive right and down, 1080 design units on the short side. |
+| get_project | Active projectId, revision, saved flag, canvas, layer or Paint settings and timing totals. |
+| get_stroke | Active reference and strokeId. Points from offset 0 by default, limit 1–256 (default 128). |
 | open_project | filename including .slapchop, directory output (default) or import. Close first. |
 | save_project | Reference plus optional stem of 1–40 ASCII letters, digits, hyphens or underscores. Returns a new basename. |
-| render_frame | Reference and seconds from 0 to 86400. Long edge 128–960 px, default 540. |
+| render_frame | Reference and seconds from 0 to 86400 (Paint up to 60). Long edge 128–960 px, default 540. |
 | render_contact_sheet | Reference and seconds array of 1–9 timestamps in reading order. Alternatively pass duration and samples (1–9, default 9) for uniform sampling. Tile long edge 160–384 px, default 256. |
 | close_project | Reference. Save first or set discard true for unsaved work. Retains browser. |
 | reset_session | Stop Chromium, requiring discard true for unsaved work. Next create/open starts it again. |
@@ -138,7 +142,7 @@ false to return only metadata and an output basename. Images are capped at
 Studio pixels come from compact export resolution. Enlarging adds no detail.
 Sheet times display milliseconds of precision. JSON retains input seconds.
 
-## Author and review
+## Symmetry authoring and shared review
 
 Copy the real ID and revision from create_project and the full SHA-256
 from search_assets into this example. The operation schema is published
@@ -203,6 +207,74 @@ by tools/list. Use describe_mode for visual semantics and defaults.
   Progress tokens report loading, encoding and writing. Allow 120 seconds
   for export plus queue time. Shorten jobs if the client times out earlier.
 
+## GIF Paint
+
+Create with `{"mode":"gif-paint","aspect":"1:1","name":"Wake"}`. Query
+`describe_mode` with the same mode and use the Paint alternative in the
+`apply_edits` schema. Supply the returned projectId and expectedRevision.
+Replace the placeholder with the full ID from search_assets.
+
+```json
+{
+  "projectId": "<project UUID>",
+  "expectedRevision": 1,
+  "operations": [
+    {"op":"addSource","ref":"ink","assetId":"<catalog SHA-256>"},
+    {"op":"addStroke","ref":"hook","source":"ink","points":[
+      {"x":-330,"y":220,"time":0},{"x":-120,"y":-270,"time":0.8},
+      {"x":290,"y":-180,"time":1}
+    ],"patch":{"pattern":"bristle","size":200,"replay":true,"lifetime":0.6}},
+    {"op":"setAutopaint","patch":{"enabled":true,"seed":42,"gesture":"flicks",
+      "brush":{"pattern":"dots","opacity":0.4,"lifetime":1}}}
+  ]
+}
+```
+
+- Paint uses the same reference, 1–64 operation transaction, undo, fork,
+  canvas, effects and delivery tools as Symmetry. A ref starts with a letter
+  and has up to 31 more letters, digits, underscores or hyphens. Refs name
+  sources and strokes within one batch. Later calls use returned UUIDs.
+  The active mode rejects operations from the other mode.
+- `paint.assets` lists ordered source slots, embedded SHA-256, dimensions
+  and decoded timing. A stroke's assetId points at the slot **id**.
+  `replaceSource` takes target and catalog assetId and affects every use.
+  `setSource` patches name or retired. Retirement keeps manual strokes intact
+  and excludes the slot from the seeded shuffle. `removeSource` requires
+  reassigning or removing all dependent strokes first. `moveSource` changes
+  order. Both order and membership can change the next generated mark.
+- `get_project` summarizes each path. Page through `get_stroke` by strokeId,
+  offset and limit. Use `setStroke` with target and patch to replace points,
+  switch source or edit individual settings. `duplicateStroke` takes a target,
+  new ref and optional patch. New strokes append on top. `moveStroke` and
+  `moveSource` use target and zero-based index. `removeStroke` takes target.
+  `setAutopaint` merges partial settings including nested brush controls.
+  Use enabled false to keep its settings without generating marks.
+- Timed points start at zero and advance in nondecreasing seconds.
+  Original marks are already deposited at zero. Replay adds new samples.
+  Lifetime zero accumulates. Positive lifetime fades even the original
+  marks. Autopaint draws above strokes and saves the recipe in payload v2.
+  Manual-only v1 files remain supported. The existing v21 envelope is unchanged.
+- Frames, sheets and comparisons rebuild each sample independently from
+  zero, including backward requests. Pass strokeId to see one stroke even
+  when hidden or autopaintOnly true for the current generated pass without
+  manual strokes. Solo keeps the background and FX. Exports advance one
+  isolated session from zero. Check the same revision, backend and output
+  size. A path period or seeded slot interval cannot prove a seamless cut.
+- MCP allows animated GIF sources only, 256 slots, 32 strokes, 10,000 points
+  per path and 20,000 points per batch or project. Coordinates within ±960
+  can lie outside the current frame. Each path allows 120 s and 50,000 px.
+  Seeks and sheet durations stop at 60 s. A conservative 60 s estimate
+  includes hidden strokes, original marks, passes and generated gestures.
+  It caps deposits at 250,000 and the sum of deposit count times brush size
+  squared at four billion design pixels. Widen spacing, shorten reach or
+  lengthen pauses to reduce work. The studio can open larger projects.
+- Run `npm run paint-test` from tools/agent for generated catalog fixtures,
+  real stdio, browser replay, branching, GIF decode, VP9 export, cancellation
+  and a second server without a catalog. Add `-- --studio` after a root
+  production build to test the regular UI save, follow-up edit and VP9
+  decode. Add `--2d` to repeat on the fallback. Inspect studies.png, matched.png and
+  revision.png in the printed ignored tmp/paint-* folder.
+
 ## Isolation, safety and failure handling
 
 - The isolated package pins the [official TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
@@ -221,19 +293,19 @@ by tools/list. Use describe_mode for visual semantics and defaults.
   are checked against current bytes before inspection or preview. Cached
   catalog PNGs are local index products, up to 2 MiB each. Reindex stale or
   damaged entries. Do not allow untrusted writers to replace the cache.
-- [Project validation](server/project.ts) requires v21 Symmetry, default
-  other modes and strict known layer and Master FX fields. Up to 16 layers,
+- [Project validation](server/project.ts) requires v21 Symmetry or GIF Paint, default
+  other modes and strict known mode and Master FX fields. Symmetry allows 16 layers,
   256 copies counting hidden layers conservatively, 48 Mi decoded pixels,
   2048 px per edge, 600 frames per GIF and 48 MiB of source reads per batch.
   Only embedded GIFs and bounded static PNGs are supported. PNG enters via
-  project import, with a limited ancillary chunk set and no APNG. Catalog
+  Symmetry project import, with a limited ancillary chunk set and no APNG. Catalog
   creation and replacement use animated GIFs. No opacity modulation, GIF
   phase offset or independent scale modulators exist on a Symmetry layer.
   Advanced blending and effects can differ between renderers.
 - The [session](server/session.ts) builds the same Vite page as Phase 0
   in memory, intercepts requests, blocks service workers and uses a disposable
   Playwright profile. No artist browser or Tauri connection. Rendering uses
-  explicit times through renderExportFrame. Closing releases layer resources.
+  explicit times through renderExportFrame. Closing releases mounted media.
   A 45-second active studio deadline (120 for export) or cancellation resets the browser.
   Startup and filesystem work may finish before cleanup completes. Check
   get_status for interruption information. The next render remounts the last
